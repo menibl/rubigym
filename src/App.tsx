@@ -69,6 +69,8 @@ import { getPublicLandingConfig, PublicLandingConfig } from './data/publicLandin
 import { syncClubDisplaySchedule } from './data/clubDisplayRemote';
 import { personalPlanToDisplayProgram } from './data/workoutAssignment';
 import { rebaseClubStateAfterConflict } from './data/clubStateMerge.js';
+import { ProgramSaveConflict } from './components/ProgramSaveConflict';
+import { mergeWorkoutPrograms } from '../shared/workout-program-sync.js';
 import { ArrowRight, CreditCard, Dumbbell, HeartPulse, UserCheck, AlertOctagon, HelpCircle, Flame, Sparkles, LogIn, UserPlus, Settings, User as UserIcon, X } from 'lucide-react';
 
 const isClubWorkoutDisplay = () => window.location.hash === '#club-workout-display';
@@ -140,6 +142,32 @@ export default function App() {
   const localClubStateRef = useRef<Record<string, unknown> | null>(null);
   const localEditVersionRef = useRef(0);
   const localEditsPendingRef = useRef(false);
+  const programSaveBlockedRef = useRef(false);
+  const [programSaveConflict,setProgramSaveConflict] = useState('');
+  const liveProgramsRef = useRef({workoutPlans,groupWorkoutPrograms});
+  const programConflictDraftRef = useRef<Record<string,unknown>|null>(null);
+
+  // Async builders/media uploads can finish with props captured before a server
+  // refresh. Merge their actual intent against that render's base, not against
+  // the new global revision as if the stale full collection were intentional.
+  const updateProgramSelection = (key:'workoutPlans'|'groupWorkoutPrograms', base:WorkoutPlan[]|GroupWorkoutProgram[], next:WorkoutPlan[]|GroupWorkoutProgram[]) => {
+    if(programSaveBlockedRef.current)return;
+    try {
+      const merged=mergeWorkoutPrograms({[key]:base},{[key]:next},liveProgramsRef.current);
+      if(key==='workoutPlans') {
+        liveProgramsRef.current={...liveProgramsRef.current,workoutPlans:merged.workoutPlans as WorkoutPlan[]};
+        setWorkoutPlans(merged.workoutPlans as WorkoutPlan[]);
+      } else {
+        liveProgramsRef.current={...liveProgramsRef.current,groupWorkoutPrograms:merged.groupWorkoutPrograms as GroupWorkoutProgram[]};
+        setGroupWorkoutPrograms(merged.groupWorkoutPrograms as GroupWorkoutProgram[]);
+      }
+    } catch(error) {
+      if((error as Error).message!=='WORKOUT_PROGRAM_CONFLICT')throw error;
+      programConflictDraftRef.current={...localClubStateRef.current,...liveProgramsRef.current,[key]:next};
+      programSaveBlockedRef.current=true;pendingClubStateRef.current=null;
+      setProgramSaveConflict('העריכה התחילה לפני שהתוכנית עודכנה במכשיר אחר. התוצאה המקומית נשמרה כטיוטה להורדה ולא החליפה את נתוני השרת.');
+    }
+  };
 
   // Active signed-in user
   const [activeUser, setActiveUser] = useState<User>(INITIAL_USERS[0]);
@@ -161,6 +189,10 @@ export default function App() {
   }, [users]);
 
   const applyServerPayload = (payload: Record<string, unknown>, revision: number) => {
+    programSaveBlockedRef.current = false;
+    setProgramSaveConflict('');
+    programConflictDraftRef.current=null;
+    liveProgramsRef.current={workoutPlans:(payload.workoutPlans as WorkoutPlan[]) || [],groupWorkoutPrograms:(payload.groupWorkoutPrograms as GroupWorkoutProgram[]) || []};
     // Server refreshes update many React state slices at once. Do not immediately
     // write the exact same snapshot back, otherwise a device left open can keep
     // creating revisions and race with a new member registration.
@@ -211,7 +243,7 @@ export default function App() {
   };
 
   const flushPendingClubState = async () => {
-    if (savingClubStateRef.current || !hydratedRef.current) return;
+    if (savingClubStateRef.current || !hydratedRef.current || programSaveBlockedRef.current) return;
     savingClubStateRef.current = true;
     try {
       while (pendingClubStateRef.current && hydratedRef.current) {
@@ -219,7 +251,7 @@ export default function App() {
         const editVersion = localEditVersionRef.current;
         pendingClubStateRef.current = null;
         try {
-          const result = await saveClubState(payload, revisionRef.current);
+          const result = await saveClubState(payload, revisionRef.current, lastSyncedClubStateRef.current);
           lastSyncedClubStateRef.current = payload;
           revisionRef.current = result.revision;
           if (editVersion === localEditVersionRef.current) localEditsPendingRef.current = false;
@@ -243,6 +275,12 @@ export default function App() {
             try {
               rebased = rebaseClubStateAfterConflict(basePayload, retryPayload, latest.payload);
             } catch (mergeError) {
+              if ((mergeError as Error).message === 'WORKOUT_PROGRAM_CONFLICT') {
+                programSaveBlockedRef.current = true;
+                pendingClubStateRef.current = null;
+                setProgramSaveConflict('שתי עריכות סותרות או מחיקה ועריכה נעשו לאותה תוכנית. לא בחרנו גרסה אוטומטית ולא דרסנו את התוכנית שבשרת.');
+                break;
+              }
               if (!['BOOKING_CAPACITY_CONFLICT', 'BOOKING_OCCURRENCE_CONFLICT'].includes((mergeError as Error).message)) throw mergeError;
               // Reject the ENTIRE save, including any coupled punch-card debit.
               // Never overbook, move accepted users, or debit an unaccepted booking.
@@ -262,7 +300,18 @@ export default function App() {
             setUsers(rebased.users as User[]);
             setPayments(rebased.payments as Payment[]);
             setMessages(rebased.messages as Message[]);
+            liveProgramsRef.current={workoutPlans:rebased.workoutPlans as WorkoutPlan[],groupWorkoutPrograms:rebased.groupWorkoutPrograms as GroupWorkoutProgram[]};
+            // Adopt merged programs in the rendered UI as well as the retry.
+            // Otherwise the next autosave could interpret stale UI as deletion.
+            setWorkoutPlans(rebased.workoutPlans as WorkoutPlan[]);
+            setGroupWorkoutPrograms(rebased.groupWorkoutPrograms as GroupWorkoutProgram[]);
           } else {
+            if (saveError.status === 428) {
+              programSaveBlockedRef.current = true;
+              pendingClubStateRef.current = null;
+              setProgramSaveConflict(saveError.message);
+              break;
+            }
             console.error('Unable to save club state', saveError);
             if (saveError.status === 413) window.alert(saveError.message);
           }
@@ -270,7 +319,7 @@ export default function App() {
       }
     } finally {
       savingClubStateRef.current = false;
-      if (pendingClubStateRef.current && hydratedRef.current) void flushPendingClubState();
+      if (pendingClubStateRef.current && hydratedRef.current && !programSaveBlockedRef.current) void flushPendingClubState();
     }
   };
 
@@ -299,6 +348,7 @@ export default function App() {
       workoutAssistantDrafts, groupWorkoutPrograms
     };
     localClubStateRef.current = payload;
+    if (programSaveBlockedRef.current) return;
     if (skipNextAutosaveRef.current) {
       skipNextAutosaveRef.current = false;
       return;
@@ -306,6 +356,7 @@ export default function App() {
     localEditVersionRef.current += 1;
     localEditsPendingRef.current = true;
     const timer = window.setTimeout(() => {
+      if (programSaveBlockedRef.current) return;
       pendingClubStateRef.current = payload;
       void flushPendingClubState();
     }, 700);
@@ -400,6 +451,7 @@ export default function App() {
         const latest = await getClubState();
         if (
           !cancelled
+          && !programSaveBlockedRef.current
           && !savingClubStateRef.current
           && !pendingClubStateRef.current
           && !localEditsPendingRef.current
@@ -747,7 +799,7 @@ export default function App() {
       nutritionPlans={nutritionPlans}
       messages={messages}
       settings={settings}
-      onUpdateWorkoutPlans={setWorkoutPlans}
+      onUpdateWorkoutPlans={plans=>updateProgramSelection('workoutPlans',workoutPlans,plans)}
       onUpdateNutritionPlans={setNutritionPlans}
       onUpdateBlackPoints={setBlackPoints}
       onUpdateSessions={setSessions}
@@ -768,7 +820,7 @@ export default function App() {
       onUpdateWorkoutAssistantMessages={setWorkoutAssistantMessages}
       onUpdateWorkoutAssistantDrafts={setWorkoutAssistantDrafts}
       groupWorkoutPrograms={groupWorkoutPrograms}
-      onUpdateGroupWorkoutPrograms={setGroupWorkoutPrograms}
+      onUpdateGroupWorkoutPrograms={programs=>updateProgramSelection('groupWorkoutPrograms',groupWorkoutPrograms,programs)}
       activeUser={activeUser}
       initialMode={mode}
       initialPlanningTab={initialPlanningTab}
@@ -813,6 +865,9 @@ export default function App() {
 
   return (
     <div className={`app-shell role-${activeUser.role.toLowerCase()} min-h-screen flex flex-col font-sans antialiased`} dir="rtl">
+      {programSaveConflict && <ProgramSaveConflict message={programSaveConflict} getDraft={()=>programConflictDraftRef.current || localClubStateRef.current} onReload={async()=>{
+        const latest=await getClubState();pendingClubStateRef.current=null;applyServerPayload(latest.payload,latest.revision);
+      }}/>}
       {/* Visual Header */}
       <header className="app-header bg-gradient-to-r from-zinc-950 via-zinc-900 to-amber-950 text-white shadow-md border-b border-amber-500/20">
         <div className="app-header-inner max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row justify-between items-center gap-3">
@@ -946,7 +1001,7 @@ export default function App() {
               onUpdatePayments={setPayments}
               onUpdateSettings={setSettings}
               onUpdateDiscountCodes={setDiscountCodes}
-              onUpdateWorkoutPlans={setWorkoutPlans}
+              onUpdateWorkoutPlans={plans=>updateProgramSelection('workoutPlans',workoutPlans,plans)}
               onUpdateNutritionPlans={setNutritionPlans}
               onSendMessage={handleSendMessage}
               traineeProfiles={traineeProfiles}
@@ -962,7 +1017,7 @@ export default function App() {
               onUpdateWorkoutAssistantMessages={setWorkoutAssistantMessages}
               onUpdateWorkoutAssistantDrafts={setWorkoutAssistantDrafts}
               groupWorkoutPrograms={groupWorkoutPrograms}
-              onUpdateGroupWorkoutPrograms={setGroupWorkoutPrograms}
+              onUpdateGroupWorkoutPrograms={programs=>updateProgramSelection('groupWorkoutPrograms',groupWorkoutPrograms,programs)}
               activeUser={activeUser}
             />
           )}

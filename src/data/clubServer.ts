@@ -4,6 +4,7 @@ import { createDemoPayload } from './demoData';
 import { deleteClubUser, removeDeletedUserData } from '../../shared/user-deletion.js';
 import { changePersonalBooking } from '../../shared/personal-booking.js';
 import { preserveExerciseWorkingValues, updateExerciseWorkingValues } from '../../shared/exercise-working-values.js';
+import { workoutProgramBaseline, assertWorkoutProgramWrite } from '../../shared/workout-program-sync.js';
 import { clubArrivalChoices, recordClubArrival, clubArrivalResult, recordClubScan } from '../../shared/club-check-in.js';
 import { COACH_EXCEPTION_PREFIX, createCoachArrivalApproval, recordHistoricalCoachArrival, recordCoachExceptionScan, redeemCoachArrivalApproval, coachArrivalResult, preserveCoachArrivalAudit } from '../../shared/coach-exception-arrival.js';
 import { validateUsernameChange } from '../../shared/username-change.js';
@@ -492,7 +493,8 @@ export const renameTraineeUsername = async (userId: string, username: string) =>
   return request<{ username: string }>('/api/admin/trainee-username', { method: 'POST', body: JSON.stringify({ userId, username }) });
 };
 
-export const saveClubState = async (payload: Record<string, unknown>, expectedRevision: number) => {
+export const saveClubState = async (payload: Record<string, unknown>, expectedRevision: number, base?: Record<string, unknown> | null) => {
+  const programBaseline = await workoutProgramBaseline(base);
   if (isPagesDemoMode()) {
     const current = readDemoState();
     if (current.revision !== expectedRevision) {
@@ -500,8 +502,9 @@ export const saveClubState = async (payload: Record<string, unknown>, expectedRe
       error.status = 409;
       throw error;
     }
+    if (['MANAGER','COACH'].includes(currentDemoUser()?.role || '')) await assertWorkoutProgramWrite(current.payload, payload, programBaseline);
     const next = writeDemoState({ payload: removeDeletedUserData(preserveExerciseWorkingValues(current.payload, preserveCoachArrivalAudit(current.payload, payload)), current.payload.deletedUserIds || []), revision: current.revision + 1 });
     return { revision: next.revision };
   }
-  return request<{ revision: number; generatedMessages?: import('../types').Message[] }>('/api/state', { method: 'PUT', body: JSON.stringify({ payload, expectedRevision }) });
+  return request<{ revision: number; generatedMessages?: import('../types').Message[] }>('/api/state', { method: 'PUT', body: JSON.stringify({ payload, expectedRevision, programBaseline }) });
 };

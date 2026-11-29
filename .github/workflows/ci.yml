@@ -85,6 +85,12 @@ jobs:
       - name: Test original chat client over isolated HTTP and PostgreSQL with fake providers
         run: node scripts/test-chat-original-runtime.mjs 55439 --isolated-postgres --production-csp
 
+      - name: Test concurrent workout program saves over isolated HTTP and PostgreSQL
+        run: node scripts/test-workout-program-sync.mjs 55439 --isolated-postgres
+
+      - name: Test draft-preserving workout conflict dialog
+        run: pnpm exec tsx --test src/components/ProgramSaveConflict.test.tsx
+
       - name: Test unfinished checkout recovery and production fences with fake providers only
         run: |
           node scripts/test-chat-original-runtime.mjs 55439 --isolated-postgres --strict-provider
