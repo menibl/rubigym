@@ -26,6 +26,7 @@ import { transferFingerprint, inspectFamilyPayerTransfer } from './family-payer-
 import { changePersonalBooking } from '../shared/personal-booking.js';
 import { repeatedMonthlyPayments, repeatedPaymentMessage } from '../shared/monthly-payment-warning.js';
 import { invalidYouthPurchase } from '../shared/youth-plan.js';
+import { assertWorkoutProgramWrite, workoutProgramCollections } from '../shared/workout-program-sync.js';
 import { clubArrivalChoices, recordClubArrival, clubArrivalResult, recordClubScan } from '../shared/club-check-in.js';
 import { COACH_EXCEPTION_PREFIX, createCoachArrivalApproval, recordHistoricalCoachArrival, recordCoachExceptionScan, redeemCoachArrivalApproval, coachArrivalResult } from '../shared/coach-exception-arrival.js';
 import { unpaidRegistration, completedLegacyRegistration } from '../shared/registration-status.js';
@@ -2745,6 +2746,15 @@ const handleApi = async (request, env, url) => {
       const current = await loadClubState(identity.session.club_id);
       if (!current) return json({ message: 'Club state was not initialized' }, 503, headers);
       if (Number(body.expectedRevision) !== Number(current.revision)) return json({ conflict: true, revision: current.revision }, 409, headers);
+      if (['MANAGER', 'COACH'].includes(identity.account.role)) {
+        body.payload = body.payload || {};
+        for (const key of workoutProgramCollections) {
+          if (!(key in body.payload)) body.payload[key] = current.payload[key] || [];
+          if (!Array.isArray(body.payload[key])) return json({ message: 'רשימת תוכניות האימון אינה תקינה. לא נשמר שינוי.' }, 422, headers);
+        }
+        try { await assertWorkoutProgramWrite(current.payload, body.payload, body.programBaseline); }
+        catch (error) { if (error.status !== 428) throw error; return json({ code: 'WORKOUT_PROGRAM_BASE_REQUIRED', message: error.message }, 428, headers); }
+      }
       body.payload = removeDeletedUserData(body.payload || {}, current.payload.deletedUserIds || []);
       const incomingUsers = Array.isArray(body.payload?.users) ? body.payload.users : [];
       const visibleUsers = payloadForUser(current.payload, identity.account.user_id, identity.account.role).users;
