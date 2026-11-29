@@ -1,3 +1,4 @@
+import { mergeWorkoutPrograms } from '../../shared/workout-program-sync.js';
 const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 
 const valuesEqual = (left, right) => JSON.stringify(left) === JSON.stringify(right);
@@ -107,7 +108,7 @@ export const mergeBookingCollectionById = (baseValue, localValue, remoteValue) =
 };
 
 export const rebaseClubStateAfterConflict = (base, local, remote) => ({
-  ...local,
+  ...mergeWorkoutPrograms(base, local, remote),
   users: mergeEntityCollectionById(base.users, local.users, remote.users),
   payments: mergeEntityCollectionById(base.payments, local.payments, remote.payments),
   messages: mergeEntityCollectionById(base.messages, local.messages, remote.messages),
