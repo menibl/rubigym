@@ -68,7 +68,7 @@ export async function requestOriginalCheckoutQuote(request:CreatePaymentRequest,
   const response=await fetch(`${paymentApiBase()}/api/payments/rivhit/create`,{method:'POST',credentials:'include',signal,headers:{'Content-Type':'application/json'},
     body:JSON.stringify({...request,registrationDraft:undefined,individualSelections,quoteOnly:true,unifiedCheckout:true,reviewCurrentSelection:true})});
   const result=await response.json().catch(()=>({}));
-  if(!response.ok || !result.split || !result.batchId || !Array.isArray(result.items))throw new Error(result.message || 'לא ניתן לקבל סיכום מאומת מהשרת. ניתן לחזור לממשק הישן.');
+  if(!response.ok || !result.split || !result.batchId || !Array.isArray(result.items))throw new Error(result.message || 'לא ניתן לקבל סיכום מאומת מהשרת. נסו שוב או פנו למנהל.');
   return result;
 }
 

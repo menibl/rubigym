@@ -3,15 +3,16 @@ import {ORIGINAL_CHAT_TEST_ENABLED,CONNECTED_CHAT_ENABLED,PRODUCTION_CHAT_ENABLE
 import {ChatInterfaceSwitch} from './ChatInterfaceSwitch';
 import {isPagesDemoMode} from '../data/appMode';
 import {HealthDeclarationForm} from '../components/HealthDeclarationForm';
+import {MembershipHelp} from './MembershipHelp';
 
 // The shell owns presentation only. Field values, validation, submit handlers,
 // registration DTOs and membership mutations remain in the original components.
 export const stagingLogicEnabled=()=>chatUiEnabled() && (CONNECTED_CHAT_ENABLED || isPagesDemoMode());
 const scrollLock={count:0,body:'',html:''};
 
-export function StagingLogicScreen({title,onClose,children}:{title:string;onClose?:()=>void;children:ReactNode}){
+export function StagingLogicScreen({title,onClose,backLabel='חזרה לאפליקציה',children}:{title:string;onClose?:()=>void;backLabel?:string;children:ReactNode}){
   useEffect(()=>{if(scrollLock.count++===0){scrollLock.body=document.body.style.overflow;scrollLock.html=document.documentElement.style.overflow;document.body.style.overflow='hidden';document.documentElement.style.overflow='hidden';}return()=>{if(--scrollLock.count===0){document.body.style.overflow=scrollLock.body;document.documentElement.style.overflow=scrollLock.html;}};},[]);
-  return <section role="dialog" aria-modal="true" aria-label={title} className="staging-logic-chat" dir="rtl"><header className="logic-header"><div className="logic-heading"><strong>{title}</strong><small>{PRODUCTION_CHAT_ENABLED ? 'BALY WELLNESS':'staging · הלוגיקה המקורית'}</small></div><div className="logic-header-actions"><ChatInterfaceSwitch/>{onClose && <button type="button" className="logic-back" onClick={onClose}>חזרה לאפליקציה</button>}</div></header>{!PRODUCTION_CHAT_ENABLED && <details className="logic-notice"><summary>{ORIGINAL_CHAT_TEST_ENABLED ? 'DB מבודד · תשלום ו־SMS מדומים':'נתוני בדיקה בלבד · ללא חיובים או SMS'}</summary><p>סביבת בדיקות בלבד. השתמשו בנתוני בדיקה, לא במידע אישי אמיתי.</p></details>}<div className="logic-content">{children}</div></section>;
+  return <section role="dialog" aria-modal="true" aria-label={title} className="staging-logic-chat" dir="rtl"><header className="logic-header"><div className="logic-heading"><strong>{title}</strong><small>{PRODUCTION_CHAT_ENABLED ? 'BALY WELLNESS':'staging · הלוגיקה המקורית'}</small></div><div className="logic-header-actions"><ChatInterfaceSwitch/>{onClose && <button type="button" className="logic-back" onClick={onClose}>{backLabel}</button>}</div></header>{!PRODUCTION_CHAT_ENABLED && <details className="logic-notice"><summary>{ORIGINAL_CHAT_TEST_ENABLED ? 'DB מבודד · תשלום ו־SMS מדומים':'נתוני בדיקה בלבד · ללא חיובים או SMS'}</summary><p>סביבת בדיקות בלבד. השתמשו בנתוני בדיקה, לא במידע אישי אמיתי.</p></details>}<div className="logic-content">{children}</div></section>;
 }
 
 export function StagingRegistrationSurface({children,...rest}:React.HTMLAttributes<HTMLElement>){
@@ -28,7 +29,7 @@ export function StagingFamilySetup({enabled,children,onSubmit,className,flowKey}
 
 export function StagingMembershipSurface({children,selected,choice,onChoice,onClose,family}:{children:ReactNode;selected:boolean;choice:string;onChoice:(choice:string)=>void;onClose:()=>void;family:boolean}){
   if(!stagingLogicEnabled()) return <div className="space-y-6"><ChatInterfaceSwitch/>{children}</div>;
-  return <StagingLogicScreen title="המנוי והתשלומים שלי" onClose={onClose}>
+  return <StagingLogicScreen title="המנוי והתשלומים שלי" onClose={onClose} backLabel="חזרה לדף הבית">
     <h2 className="logic-question">מה תרצו לעדכן?</h2>
     {!selected && <nav className="logic-actions" aria-label="ניהול מנוי בצ׳אט">{[['overview','החשבון שלי'],['plans','עדכון או חידוש מסלול'],['extras','רכישת שירות נוסף'],...(family ? [['family','תשלום משפחתי']]:[]),['policy','ביטול או הקפאה']].map(([value,label])=><button key={value} type="button" aria-pressed={choice===value} onClick={()=>onChoice(value)}>{label}</button>)}</nav>}
     <div className="space-y-6">{children}</div>
@@ -77,6 +78,7 @@ export function chatQuestionGroups(children:ReactNode){
   const flatten=(nodes:ReactNode):ReactNode[]=>Children.toArray(nodes).flatMap(node=>isValidElement<Record<string,unknown>>(node) && node.props['data-chat-fields'] ? flatten(node.props.children as ReactNode):[node]);
   for(const node of flatten(children)){
     if(isValidElement<Record<string,unknown>>(node) && node.props['data-chat-context'])continue;
+    if(isValidElement(node) && node.type===MembershipHelp && groups.length){groups[groups.length-1].push(node);continue;}
     if(foundSubmit) groups[groups.length-1].push(node);
     else if(isValidElement<Record<string,unknown>>(node) && (node.type===HealthDeclarationForm || node.props['data-chat-health']) && groups.length) groups[groups.length-1].push(node);
     else groups.push([node]);
