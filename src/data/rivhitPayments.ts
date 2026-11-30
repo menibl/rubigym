@@ -150,10 +150,19 @@ export const validateRivhitDiscountCode = async (code: string): Promise<Discount
   return result.discount as DiscountCode;
 };
 
-export const startRivhitPayment = async (request: CreatePaymentRequest) => {
+export const startRivhitPayment = async (request: CreatePaymentRequest, reviewedQuote?:OriginalCheckoutQuote) => {
   if(STAGING_CONVERSATION_ENABLED){await (await import('../prototype/stagingCheckout')).previewStagingCheckout(request);return;}
   const apiBase = paymentApiBase();
   if (!apiBase) throw new Error('שירות התשלום עדיין לא הוגדר בשרת.');
+  if (CONNECTED_CHAT_ENABLED && reviewedQuote) {
+    if (!reviewedQuote.batchId || reviewedQuote.previewOnly || reviewedQuote.blockedByPreviousCheckout
+      || !originalQuoteMatchesSelections(request,reviewedQuote)) throw new Error('הבחירה או קוד ההנחה השתנו. יש לאשר סיכום מעודכן לפני מעבר לתשלום.');
+    // Reuse only the reviewed batch ID, never a cached price or hosted URL.
+    // Continuation still reads current status and performs the original locked
+    // server-side ownership/duplicate checks immediately before dispatch.
+    await continueFamilySplitPayment(reviewedQuote.batchId,request.userId);
+    return;
+  }
   let quoteKey: string | undefined;
   let upgradeQuoteKey: string | undefined;
   if ((request.membershipType === 'FAMILY_MEMBERSHIP' && request.mode === 'PRIMARY') || (request.individualSelections?.length && ['PRIMARY', 'ADDON'].includes(request.mode))) {
