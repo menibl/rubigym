@@ -90,6 +90,34 @@ test('session restore reads the full state only once and returns the canonical p
   assert.equal(f.counts.full, 1); assert.equal(f.counts.access, 0);
 });
 
+test('bootstrap restores the canonical user and role-filtered state in a single full read', async () => {
+  const f = fixture();
+  f.store.getClubSettings = async () => { throw new Error('Authenticated bootstrap must reuse snapshot settings'); };
+  const response = await f.get('/api/bootstrap');
+  const body = await response.json();
+  assert.equal(response.status,200); assert.equal(body.config.surface,'app');
+  assert.equal(body.user.id,'member'); assert.equal(body.state.revision,7);
+  assert.deepEqual(body.state.payload.users.map(u=>u.id),['member']);
+  assert.equal(f.counts.full,1); assert.equal(f.counts.writes,0);
+  assert.equal(response.headers.get('Cache-Control'),'private, no-store');
+});
+
+test('anonymous, incomplete and marketing bootstrap never disclose club state', async () => {
+  const anonymous = fixture(); anonymous.expire();
+  anonymous.store.getClubSettings = async () => ({});
+  const body = await (await anonymous.get('/api/bootstrap')).json();
+  assert.equal(body.user,undefined); assert.equal(body.state,undefined); assert.equal(anonymous.counts.full,0);
+  const incomplete = fixture(); incomplete.state().payload.users[0].registrationIncomplete = true;
+  const pending = await (await incomplete.get('/api/bootstrap')).json();
+  assert.equal(pending.user.registrationIncomplete,true); assert.equal(pending.state,undefined);
+  const marketing = fixture(); marketing.env.LANDING_DOMAIN = 'balywellness.test';
+  marketing.store.getClubSettings = async () => ({});
+  marketing.store.getSession = async () => { throw new Error('Marketing bootstrap must not read a session'); };
+  const landing = await (await marketing.get('/api/bootstrap')).json();
+  assert.equal(landing.config.surface,'landing'); assert.equal(landing.user,undefined); assert.equal(landing.state,undefined);
+  assert.equal(marketing.counts.full,0);
+});
+
 test('public landing reads settings only, with the same safe plan/business response', async () => {
   const f = fixture();
   f.store.getClubSettings = async () => ({ membershipPlans: [

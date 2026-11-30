@@ -1,4 +1,5 @@
 import { handleWorkoutAi, resolveOpenAiApiKey } from './workout-ai.js';
+import {withRequestTiming,measureRequestStage} from './request-timing.js';
 import { dispatchStateChangePushes, isPushConfigured, sendPushToUsers, validatePushSubscription } from './push.js';
 import { appendUserChangeMessages } from './user-change-messages.js';
 import { recoverUsersFromAccounts } from './user-recovery.js';
@@ -422,12 +423,15 @@ const configuredHosts = value => String(value || '')
   .map(host => host.trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0].split(':')[0])
   .filter(Boolean);
 
-const publicLandingPayload = async (request, env, url, clubId) => {
+const publicSurface = (request, env, url) => {
   const requestHost = String(request.headers.get('x-forwarded-host') || url.hostname).split(':')[0].toLowerCase();
   const landingHosts = configuredHosts(env.LANDING_DOMAIN);
   const isDevelopmentPreview = env.NODE_ENV !== 'production' && url.searchParams.get('surface') === 'landing';
-  const surface = landingHosts.includes(requestHost) || isDevelopmentPreview ? 'landing' : 'app';
-  const settings = env.STATE_STORE?.getClubSettings
+  return landingHosts.includes(requestHost) || isDevelopmentPreview ? 'landing' : 'app';
+};
+const publicLandingPayload = async (request, env, url, clubId, settingsOverride) => {
+  const surface = publicSurface(request, env, url);
+  const settings = settingsOverride !== undefined ? settingsOverride : env.STATE_STORE?.getClubSettings
     ? await env.STATE_STORE.getClubSettings(clubId)
     : (await env.STATE_STORE?.getClubState(clubId))?.payload?.settings;
   const state = { payload: { settings } };
@@ -552,7 +556,7 @@ const rivhitChargeAmount = (purchaseAmount, env) => {
 };
 const signedOrderChargeAmount = order => Number(order.pa === undefined ? order.a : order.pa);
 
-const rivhitPost = async (path, body, env) => {
+const rivhitPost = async (path, body, env) => measureRequestStage(env,'provider',async () => {
   const providerFetch = typeof env.RIVHIT_FETCH === 'function' ? env.RIVHIT_FETCH : fetch;
   const response = await providerFetch(`${rivhitBaseUrl(env)}${path}`, {
     method: 'POST',
@@ -582,7 +586,7 @@ const rivhitPost = async (path, body, env) => {
     });
   }
   return result;
-};
+});
 
 export const recurringCustomerPost = (path, body, env) => {
   if (!['/RecurringSaleDetails', '/RecurringSaleUpdateCustomer'].includes(path)) throw new Error('NAME_SYNC_OPERATION_NOT_ALLOWED');
@@ -1541,17 +1545,19 @@ const handleCreatePayment = async (request, env, splitLine) => {
       && previous.items.some(item => !['READY', 'EXISTING_RECURRING', 'ALREADY_PAID', 'CANCELLED'].includes(item.status))
       && body.reviewCurrentSelection !== true) return json(publicFamilySplit(previous), 200, corsHeaders(request, env));
   }
+  // Fresh after any release. Share this read-only validation snapshot within
+  // this request only; reservations/dispatch/CAS still reload under their
+  // original guards. Never carry a snapshot across a mutation or provider call.
+  const validationState = env.STATE_STORE?.getClubState ? await env.STATE_STORE.getClubState(env.CLUB_ID || 'baly-wellness') : null;
   if (body.mode !== 'REGISTRATION' && !body.quoteOnly && !body.individualSelections && body.membershipType !== 'FAMILY_MEMBERSHIP' && env.STATE_STORE?.getClubState) {
-    const state = await env.STATE_STORE.getClubState(env.CLUB_ID || 'baly-wellness');
+    const state = validationState;
     const pending = openRecurringCheckout(state?.payload || {}, splitLine?.beneficiaryId || body.userId, body.membershipType);
     if (pending) return resumeRecurringPayment(request, env, body, pending, splitLine);
   }
   let purchase;
   let checkoutState;
   try {
-    const state = env.STATE_STORE?.getClubState
-      ? await env.STATE_STORE.getClubState(env.CLUB_ID || 'baly-wellness')
-      : null;
+    const state = validationState;
     purchase = splitLine ? { ...splitLine, termMonths: planTermMonths(splitLine.billingPeriod),
       recurringRequired: splitLine.recurring, recurringMonths: splitLine.recurring ? 12 : undefined } : resolvePurchase(
       body,
@@ -2004,6 +2010,17 @@ const handleApi = async (request, env, url) => {
       }
     };
 
+    if (url.pathname === '/api/bootstrap' && request.method === 'GET') {
+      // A single canonical read feeds both session restoration and hydration.
+      // Marketing/anonymous/incomplete sessions never receive private club data.
+      const identity = publicSurface(request, env, url) === 'app' ? await getIdentity({ allowIncomplete: true }) : null;
+      const state = identity ? await loadClubState(identity.session.club_id) : null;
+      const user = state?.payload?.users?.find(item => item.id === identity.account.user_id);
+      const config = await publicLandingPayload(request, env, url, clubId, user ? state.payload.settings || {} : undefined);
+      return json({ config, ...(user ? { user: stripCredentials(user),
+        ...(!user.registrationIncomplete ? { state: { ...state, payload: payloadForUser(state.payload, identity.account.user_id, identity.account.role) } } : {}) } : {}) },
+      200, { ...headers, 'Cache-Control': 'private, no-store' });
+    }
     if (url.pathname === '/api/public/landing' && request.method === 'GET') {
       return json(await publicLandingPayload(request, env, url, clubId), 200, {
         ...headers,
@@ -3208,7 +3225,7 @@ const handleApi = async (request, env, url) => {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname.startsWith('/api/')) return handleApi(request, env, url);
+    if (url.pathname.startsWith('/api/')) return withRequestTiming(request, env, scoped => handleApi(request, scoped, url));
     const userAgent = request.headers.get('User-Agent') || '';
     const isLgTelevision = /(?:Web0S|WebOS|NetCast|SmartTV)/i.test(userAgent) && /LG|Web0S|WebOS|NetCast/i.test(userAgent);
     if (url.pathname === '/tv' || (url.pathname === '/' && isLgTelevision)) {

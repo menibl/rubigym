@@ -15,7 +15,9 @@ test('only background refresh is conditional; hydration and save conflict recove
   assert.match(refresh, /workspaceView === 'CHAT' \? 4000 : 10000/);
   const hydration = app.slice(app.indexOf('const loadAuthenticatedState'), app.indexOf('const flushPendingClubState'));
   assert.match(hydration, /await getClubState\(\)/);
-  const saving = app.slice(app.indexOf('const flushPendingClubState'), app.indexOf('getPublicLandingConfig()'));
+  assert.match(hydration, /initialState \|\| await getClubState\(\)/);
+  assert.match(app,/getAppBootstrap\(\)[\s\S]*loadAuthenticatedState\(user,state\)/);
+  const saving = app.slice(app.indexOf('const flushPendingClubState'), app.indexOf('getAppBootstrap()'));
   assert.match(saving, /saveError.status === 409[\s\S]*await getClubState\(\)/);
   assert.match(saving, /saveClubState\(payload, revisionRef.current, lastSyncedClubStateRef.current\)/);
 });

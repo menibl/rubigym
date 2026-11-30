@@ -46,9 +46,9 @@ const catalog=[{id:'OPEN_GYM',label:'Fixture Open',price:281,active:true,categor
   {id:'PERSONAL_TRAINING',label:'Fixture Personal',price:173,active:true,category:'ADD_ON',paymentMode:'ONE_TIME',billingPeriod:'SESSION_PACK',supportsTrainingCard:true},
   {id:'DUO_TRAINING',label:'Fixture Duo',price:141,active:true,category:'ADD_ON',paymentMode:'ONE_TIME',billingPeriod:'SESSION_PACK',supportsTrainingCard:true}];
 await store.putClubState('isolated-chat',{users:[],payments:[],messages:[],settings:{membershipPlans:catalog},discountCodes:[{id:'fixture-discount',code:'SAVE13',discountPercent:13,isSingleUse:true,isUsed:false}]},0);
-let origin,providerCreates=0,providerReads=0,externalAttempts=0,httpRequests=0,cookie='',assigned='';
-const signed=new Map(),redirects=new Map(),finished=new Set();
-const env={STATE_STORE:store,CLUB_ID:'isolated-chat',SMS_TEST_MODE:'true',SMS_OTP_SIGNING_SECRET:'isolated-fixture-only-signing-value',
+let origin,providerCreates=0,providerReads=0,externalAttempts=0,httpRequests=0,quoteRequests=0,cookie='',assigned='';
+const signed=new Map(),redirects=new Map(),finished=new Set(),timingRecords=[];
+const env={STATE_STORE:store,CLUB_ID:'isolated-chat',REQUEST_TIMING_LOG:record=>timingRecords.push(record),SMS_TEST_MODE:'true',SMS_OTP_SIGNING_SECRET:'isolated-fixture-only-signing-value',
   RIVHIT_ENVIRONMENT:'test',RIVHIT_GROUP_PRIVATE_TOKEN:'isolated-fixture-only',RIVHIT_RECURRING_GROUP_PRIVATE_TOKEN:'isolated-fixture-only',
   PAYMENT_SIGNING_SECRET:'isolated-fixture-payment-only',RIVHIT_ENABLE_RECURRING:'true',RIVHIT_ENABLE_FAMILY_SPLIT_RECURRING:'true',RIVHIT_RECURRING_CALENDAR_VERIFIED:'true',
   RIVHIT_FETCH:async(url,init)=>{
@@ -109,6 +109,7 @@ globalThis.fetch=async(input,init={})=>{
   const url=new URL(typeof input==='string' ? input:input.url || input.href);
   if(url.origin!==origin){externalAttempts++;throw new Error('Non-loopback HTTP forbidden');}
   httpRequests++;
+  if(url.pathname==='/api/payments/rivhit/create' && init.body && JSON.parse(init.body).quoteOnly)quoteRequests++;
   const response=await originalFetch(url,{...init,headers:{...Object.fromEntries(new Headers(init.headers)),...(cookie ? {Cookie:cookie}:{})}});
   const set=response.headers.get('Set-Cookie');if(set)cookie=set.split(';')[0];
   return response;
@@ -148,7 +149,7 @@ try{
     const result=await response.json();assert.equal(response.ok,true);assert.equal(result.split,true);return result;
   };
   if(productionClient && !productionChat)await assert.rejects(client.requestOriginalCheckoutQuote(request),/connected chat build/);
-  const quote=await review(request);assert.equal(providerCreates,0);
+  let quote=await review(request);assert.equal(providerCreates,0);
   assert.equal(quote.items.filter(item=>item.recurring).length,1);assert.equal(quote.items.filter(item=>!item.recurring).length,1);
   assert.equal(quote.items.reduce((sum,item)=>sum+Math.round(item.amount*100),0),66816);
   assert.equal(client.originalQuoteMatchesSelections(request,quote),true);
@@ -157,9 +158,23 @@ try{
   if(!productionClient || productionChat){
     const revised=await client.refreshOriginalCheckoutQuote(changed,quote.batchId);
     assert.equal(client.originalQuoteMatchesSelections(changed,revised),true);assert.equal(providerCreates,0);
-    await client.refreshOriginalCheckoutQuote(request,revised.batchId);
+    quote=await client.refreshOriginalCheckoutQuote(request,revised.batchId);
   }
-  await client.startRivhitPayment(request);assert.equal(providerCreates,1);assert.match(assigned,productionClient ? /^https:\/\/testicredit\.rivhit\.co\.il\//:/__mock_checkout/);
+  const useReviewedQuote=!productionClient || productionChat;
+  const beforeReviewedStart={httpRequests,quoteRequests};
+  if(useReviewedQuote){
+    await assert.rejects(client.startRivhitPayment(changed,quote),/הבחירה או קוד ההנחה השתנו/);
+    await assert.rejects(client.startRivhitPayment(request,{...quote,previewOnly:true}),/הבחירה או קוד ההנחה השתנו/);
+    assert.equal(httpRequests,beforeReviewedStart.httpRequests); assert.equal(providerCreates,0);
+    await assert.rejects(client.startRivhitPayment(request,{...quote,batchId:'missing-fixture-batch'}));
+    assert.equal(providerCreates,0,'a retired/replaced batch cannot dispatch');
+  }
+  if(useReviewedQuote){
+    const parallel=await Promise.allSettled([client.startRivhitPayment(request,quote),client.startRivhitPayment(request,quote)]);
+    assert.ok(parallel.some(result=>result.status==='fulfilled'));
+  }else await client.startRivhitPayment(request);
+  assert.equal(providerCreates,1,'simultaneous reviewed confirmations must create exactly one provider page');assert.match(assigned,productionClient ? /^https:\/\/testicredit\.rivhit\.co\.il\//:/__mock_checkout/);
+  if(useReviewedQuote)assert.equal(quoteRequests,beforeReviewedStart.quoteRequests,'reviewed checkout must not re-quote before dispatch');
   const pending=client.getPendingRivhitPayment();assert.ok(pending.familySplitBatchId);
   const originalAssigned=assigned;
   const beforeCompletion=await store.getClubState('isolated-chat');

@@ -1,5 +1,6 @@
 import { Gender, MembershipStatus, Payment, User, UserRole } from '../types';
 import { isPagesDemoMode } from './appMode';
+import {getPublicLandingConfig,type PublicLandingConfig} from './publicLanding';
 import { createDemoPayload } from './demoData';
 import { deleteClubUser, removeDeletedUserData } from '../../shared/user-deletion.js';
 import { changePersonalBooking } from '../../shared/personal-booking.js';
@@ -211,6 +212,28 @@ export const getServerSession = async () => {
   }
   return request<{ authenticated: boolean; user: User }>('/api/auth/session');
 };
+
+export async function getAppBootstrap(): Promise<{config:PublicLandingConfig;user?:User;state?:ClubStateEnvelope}> {
+  if (!isPagesDemoMode()) {
+    const preview = /\/landing\/?$/.test(window.location.pathname) ? '?surface=landing' : '';
+    try {
+      const result = await request<{config:PublicLandingConfig;user?:User;state?:ClubStateEnvelope}>(`/api/bootstrap${preview}`);
+      if (result.config && ['app','landing'].includes(result.config.surface) && Array.isArray(result.config.plans)) return result;
+      // Compatibility with an older backend during a rolling update/rollback.
+    } catch (error) {
+      if (![404,405].includes((error as Error & {status?:number}).status || 0)) throw error;
+    }
+  }
+  const config = await getPublicLandingConfig();
+  if (config.surface === 'landing') return {config};
+  try {
+    const {user} = await getServerSession();
+    return {config,user,state:user.registrationIncomplete ? undefined:await getClubState()};
+  } catch (error) {
+    if (isPagesDemoMode() || (error as Error & {status?:number}).status === 401) return {config};
+    throw error;
+  }
+}
 
 export type PasswordLoginResult = { user: User };
 
