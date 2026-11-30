@@ -25,12 +25,14 @@ await admin.query(`CREATE DATABASE "${database}"`);
 await admin.end();
 const store = await createDatabaseStore(`postgresql://gymflow_test@127.0.0.1:${port}/${database}`, 'false');
 const clubId = 'isolated-loading';
-let fullReads = 0, externalAttempts = 0, requests = 0, cookie, lastBytes = 0, origin;
+let fullReads = 0, externalAttempts = 0, requests = 0, cookie, lastBytes = 0, origin, legacyBootstrap = false;
+const previousWindow = globalThis.window;
 const countedStore = { ...store, getClubState: async (...args) => { fullReads++; return store.getClubState(...args); } };
 const env = { CLUB_ID: clubId, STATE_STORE: countedStore };
 const originalFetch = globalThis.fetch;
 const server = createServer(async (req, res) => {
   try {
+    if (legacyBootstrap && req.url === '/api/bootstrap') { res.writeHead(404,{'Content-Type':'application/json'}); res.end('{}'); return; }
     const chunks = []; for await (const chunk of req) chunks.push(chunk);
     const response = await worker.fetch(new Request(origin + req.url, {
       method: req.method, headers: req.headers,
@@ -54,13 +56,14 @@ try {
   cookie = managerSession.cookie;
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   origin = `http://127.0.0.1:${server.address().port}`;
+  globalThis.window = {location:{origin,pathname:'/',hostname:'127.0.0.1',href:origin+'/'}};
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(typeof input === 'string' ? input : input.url || input.href);
     if (url.origin !== origin) { externalAttempts++; throw new Error('External requests forbidden'); }
     requests++;
     return originalFetch(url, { ...init, headers: { ...Object.fromEntries(new Headers(init.headers)), Cookie: cookie } });
   };
-  const bundle = await build({ stdin: { contents: `export {getClubState,getClubStateIfChanged,getServerSession,saveClubState} from './src/data/clubServer.ts';`,
+  const bundle = await build({ stdin: { contents: `export {getAppBootstrap,getClubState,getClubStateIfChanged,getServerSession,saveClubState} from './src/data/clubServer.ts';`,
     resolveDir: fileURLToPath(new URL('..', import.meta.url)) }, bundle: true, write: false, format: 'esm', platform: 'browser',
     define: { '__CONVERSATION_PROTOTYPE__': 'false', '__CHAT_ORIGINAL_TEST__': 'false', '__PRODUCTION_CHAT__': 'true',
       'import.meta.env': JSON.stringify({ VITE_APP_MODE: 'server', VITE_API_URL: origin }) } });
@@ -71,8 +74,20 @@ try {
   assert.equal((await store.getClubStateAccess(clubId, 'missing')).user_exists, false);
   assert.equal(await store.getClubStateAccess('missing-club', trainee.id), null);
   assert.deepEqual(await store.getClubSettings(clubId), payload.settings);
+  const beforeBootstrap = {requests,fullReads};
+  const bootstrap = await client.getAppBootstrap();
+  assert.equal(bootstrap.user.id,manager.id); assert.equal(bootstrap.state.revision,'1');
+  assert.equal(requests-beforeBootstrap.requests,1); assert.equal(fullReads-beforeBootstrap.fullReads,1);
+  legacyBootstrap = true;
+  const beforeFallback = {requests,fullReads};
+  const fallback = await client.getAppBootstrap();
+  assert.equal(fallback.user.id,manager.id); assert.equal(fallback.state.revision,bootstrap.state.revision);
+  assert.equal(requests-beforeFallback.requests,4); // Unsupported bootstrap plus the three original reads.
+  assert.equal(fullReads-beforeFallback.fullReads,2);
+  legacyBootstrap = false;
+  const beforeSession = fullReads;
   const session = await client.getServerSession();
-  assert.equal(session.user.id, manager.id); assert.equal(fullReads, 1);
+  assert.equal(session.user.id, manager.id); assert.equal(fullReads-beforeSession, 1);
   const initial = await client.getClubState(); const fullBytes = lastBytes;
   assert.equal(initial.payload.coachPdfDocuments[0].text.length, 4 * 1024 * 1024);
   const beforePoll = fullReads;
@@ -116,6 +131,7 @@ try {
     requests, externalAttempts, realCharges: 0, realSms: 0 }));
 } finally {
   globalThis.fetch = originalFetch;
+  globalThis.window = previousWindow;
   await new Promise(resolve => server.close(resolve));
   await store.close();
   const cleanup = new pg.Client(connection('postgres')); await cleanup.connect();

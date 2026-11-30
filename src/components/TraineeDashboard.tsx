@@ -9,6 +9,7 @@ import {STAGING_CONVERSATION_ENABLED,ORIGINAL_CHAT_TEST_ENABLED,CONNECTED_CHAT_E
 import {ConnectedCheckoutReview} from '../prototype/ConnectedCheckoutReview';
 import {StagingChatForm,StagingMembershipSurface,stagingLogicEnabled} from '../prototype/StagingLogicChat';
 import {MembershipHelp} from '../prototype/MembershipHelp';
+import type {OriginalCheckoutQuote} from '../data/rivhitPayments';
 import {StagingFamilyAccount} from '../prototype/StagingFamilyAccount';
 import {StagingFamilyPlanSteps} from '../prototype/StagingFamilyPlanSteps';
 import {familyMemberEditDraft,detachFamilyMemberDemo} from '../prototype/familyAccountModel';
@@ -818,7 +819,7 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
     setMembershipPurchaseMode(activeUser.registrationPaymentPending ? 'PRIMARY' : mode);
   };
 
-  const handleMembershipCheckout = async (event: React.FormEvent, reviewed = false) => {
+  const handleMembershipCheckout = async (event: React.FormEvent, reviewed = false, reviewedQuote?:OriginalCheckoutQuote) => {
     event.preventDefault();
     if(connectedChat && !reviewed)return showFeedback('יש לאשר את סיכום השרת לפני מעבר לתשלום המדומה.','error');
     if (!selectedMembershipPurchase) return;
@@ -849,14 +850,14 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
         discountCode: appliedDiscount?.code,
         planAmount: selectedMembershipAmount,
         planLabel: selectedMembershipConfig?.label
-      });
+      },reviewedQuote);
     } catch (error) {
       setPaymentStarting(false);
       showFeedback(error instanceof Error ? error.message : 'לא ניתן לפתוח את דף התשלום.', 'error');
     } finally { setPaymentStarting(false); }
   };
 
-  const handleFamilyCheckout = async (stagingSelections?: FamilyMemberPlanSelection[]) => {
+  const handleFamilyCheckout = async (stagingSelections?: FamilyMemberPlanSelection[],reviewedQuote?:OriginalCheckoutQuote) => {
     if (familyEditing) return showFeedback('יש לאשר את בחירת בן המשפחה לפני מעבר לתשלום.', 'error');
     const staged = stagingLogicEnabled() && stagingSelections;
     const selected = staged || resizeFamilyPlans(familyMemberPlans, familyPurchaseCount, activeUser.name, activeUser.id);
@@ -893,7 +894,7 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
         familyPaymentGrouping,
         familyMemberPlans: familyBillingMode === 'CUSTOM_COMBINED' ? selected : undefined,
         discountCode: appliedDiscount?.code
-      });
+      },reviewedQuote);
       return true;
     } catch (error) {
       setPaymentStarting(false);
@@ -2379,7 +2380,7 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
               onAdd={()=>onOpenSettings('family-add')} onFreeze={requestFamilyFreeze}
               onEdit={(memberId,extrasOnly,draft)=>{setFamilyMemberPlans(draft || familyMemberEditDraft(familyUsers,memberId,membershipPlanConfigs,payments,extrasOnly));setFamilyPurchaseCount(familyUsers.length);setChatFamilyEditingMember(memberId);setChatFamilyExtrasOnly(Boolean(extrasOnly));setChatFamilySummaryReady(false);setChatChoice('family-edit');}}
               onDetach={memberId=>{if(!stagingLogicEnabled() || CONNECTED_CHAT_ENABLED)return false;try{onUpdateUsers(detachFamilyMemberDemo(users,activeUser.id,memberId));return true;}catch(error){showFeedback((error as Error).message,'error');return false;}}}
-              onContinue={async selections=>{setFamilyMemberPlans(selections);return handleFamilyCheckout(selections);}}
+              onContinue={async (selections,quote)=>{setFamilyMemberPlans(selections);return handleFamilyCheckout(selections,quote);}}
               discountCodes={discountCodes} discountInput={discountInput} onDiscountInput={setDiscountInput} appliedDiscount={appliedDiscount} onDiscount={setAppliedDiscount}
               onMessage={(message,isError)=>showFeedback(message,isError ? 'error':'success')}/>}
             {stagingLogicEnabled() && familyUsers.length===1 && chatChoice==='overview' && !selectedMembershipPurchase && <article className="rounded-xl border border-zinc-700 p-4"><strong>{activeUser.name}</strong><HomeMembershipSummary user={activeUser} payments={payments} plans={membershipPlanConfigs}/></article>}
@@ -2462,7 +2463,7 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
                       שירות התשלומים עדיין אינו מחובר לשרת הציבורי. לא יתבצע חיוב עד להשלמת הגדרת השרת.
                     </p>
                   )}
-                  {connectedChat && <ConnectedCheckoutReview request={{userId:activeUser.id,userName:activeUser.name,email:activeUser.email,phone:activeUser.phone,membershipType:selectedMembershipPurchase,mode:membershipPurchaseMode,individualSelections:[{membershipType:selectedMembershipPurchase,trainingSessionsCount:selectedMembershipUsesTrainingCard ? trainingCardSize:undefined},...checkoutAdditions],discountCode:appliedDiscount?.code}} busy={paymentStarting} onContinue={async()=>handleMembershipCheckout({preventDefault(){}} as React.FormEvent,true)}/>}
+                  {connectedChat && <ConnectedCheckoutReview request={{userId:activeUser.id,userName:activeUser.name,email:activeUser.email,phone:activeUser.phone,membershipType:selectedMembershipPurchase,mode:membershipPurchaseMode,individualSelections:[{membershipType:selectedMembershipPurchase,trainingSessionsCount:selectedMembershipUsesTrainingCard ? trainingCardSize:undefined},...checkoutAdditions],discountCode:appliedDiscount?.code}} busy={paymentStarting} onContinue={async (_selections,quote)=>handleMembershipCheckout({preventDefault(){}} as React.FormEvent,true,quote)}/>}
                   <button hidden={connectedChat} style={connectedChat ? {display:'none'}:undefined} type="submit" disabled={paymentStarting || !isRivhitConfigured()} className="rounded-xl bg-slate-950 text-white py-3.5 font-bold flex items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-50">
                     <CreditCard size={17} /> {STAGING_CONVERSATION_ENABLED ? 'בדיקת חישוב ללא חיוב':paymentStarting ? 'פותח דף תשלום…' : 'מעבר לתשלום מאובטח'}
                   </button>
@@ -2495,7 +2496,7 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
                     </MembershipHelp>
                   </fieldset>
                   <DiscountCodeField discountCodes={discountCodes} value={discountInput} onChange={setDiscountInput} applied={appliedDiscount} onApplied={setAppliedDiscount} onMessage={(message, isError) => showFeedback(message, isError ? 'error' : 'success')} />
-                  {connectedChat && chatFamilySummaryReady && <ConnectedCheckoutReview request={{userId:activeUser.id,userName:activeUser.name,email:activeUser.email,phone:activeUser.phone,membershipType:MembershipType.FAMILY_MEMBERSHIP,mode:'PRIMARY',familyMembersCount:familyPurchaseCount,familyName:familyPurchaseName,familyBillingMode,familyPaymentGrouping,familyMemberPlans,discountCode:appliedDiscount?.code}} busy={familyEditing || paymentStarting} onContinue={async selections=>handleFamilyCheckout(selections)}/>}
+                  {connectedChat && chatFamilySummaryReady && <ConnectedCheckoutReview request={{userId:activeUser.id,userName:activeUser.name,email:activeUser.email,phone:activeUser.phone,membershipType:MembershipType.FAMILY_MEMBERSHIP,mode:'PRIMARY',familyMembersCount:familyPurchaseCount,familyName:familyPurchaseName,familyBillingMode,familyPaymentGrouping,familyMemberPlans,discountCode:appliedDiscount?.code}} busy={familyEditing || paymentStarting} onContinue={async (selections,quote)=>handleFamilyCheckout(selections,quote)}/>}
                   <div hidden={connectedChat} style={connectedChat ? {display:'none'}:undefined} className="flex flex-col gap-3 rounded-xl bg-slate-950 p-4 text-white sm:flex-row sm:items-center sm:justify-between">
                     <div><span className="block text-[11px] text-slate-400">{appliedDiscount ? `לתשלום לאחר קוד ${appliedDiscount.code}` : 'סכום לתשלום'}</span><strong className="text-xl">₪{applySelectedDiscount(familyPurchaseAmount(familyBillingMode, familyPurchaseCount, resizeFamilyPlans(familyMemberPlans, familyPurchaseCount, activeUser.name, activeUser.id), membershipPlanConfigs)).toLocaleString('he-IL')}</strong></div>
                     <button type="button" onClick={() => void handleFamilyCheckout()} disabled={familyEditing || paymentStarting || !isRivhitConfigured()} className={`${stagingLogicEnabled() ? 'logic-complete ':''}rounded-xl bg-indigo-600 px-5 py-3 text-xs font-black text-white disabled:opacity-50`}>

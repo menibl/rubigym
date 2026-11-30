@@ -45,7 +45,7 @@ import {
   INITIAL_SETTINGS,
   INITIAL_DISCOUNT_CODES
 } from './data/initialData';
-import { getClubState, getClubStateIfChanged, getServerSession, loginWithPassword, loginWithPhone, logoutServerSession, registerFamilyMember, registerServerUser, requestPhoneCode, saveClubState, syncServerPushSubscription, updateServerPassword, verifyRegistrationPhone } from './data/clubServer';
+import { getAppBootstrap, getClubState, getClubStateIfChanged, type ClubStateEnvelope, loginWithPassword, loginWithPhone, logoutServerSession, registerFamilyMember, registerServerUser, requestPhoneCode, saveClubState, syncServerPushSubscription, updateServerPassword, verifyRegistrationPhone } from './data/clubServer';
 import { AdminDashboard } from './components/AdminDashboard';
 import { CoachDashboard } from './components/CoachDashboard';
 import { TraineeDashboard } from './components/TraineeDashboard';
@@ -65,7 +65,7 @@ import { LegalLinks } from './components/LegalCenter';
 import { isMembershipCancellationEffective } from './data/membershipPolicy';
 import { hasNotificationMarker, saveNotificationMarker, showBrowserNotification } from './utils/browserNotifications';
 import { isPagesDemoMode } from './data/appMode';
-import { getPublicLandingConfig, PublicLandingConfig } from './data/publicLanding';
+import { PublicLandingConfig } from './data/publicLanding';
 import { syncClubDisplaySchedule } from './data/clubDisplayRemote';
 import { personalPlanToDisplayProgram } from './data/workoutAssignment';
 import { rebaseClubStateAfterConflict } from './data/clubStateMerge.js';
@@ -225,13 +225,13 @@ export default function App() {
     hydratedRef.current = true;
   };
 
-  const loadAuthenticatedState = async (signedInUser: User) => {
+  const loadAuthenticatedState = async (signedInUser: User, initialState?:ClubStateEnvelope) => {
     if (signedInUser.registrationIncomplete) {
       setActiveUser(signedInUser);
       setIsAuthenticated(true);
       return;
     }
-    const state = await getClubState();
+    const state = initialState || await getClubState();
     applyServerPayload(state.payload, state.revision);
     setActiveUser(signedInUser);
     setIsAuthenticated(true);
@@ -327,14 +327,13 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
-    getPublicLandingConfig()
-      .then(async config => {
+    getAppBootstrap()
+      .then(async ({config,user,state}) => {
         if (cancelled) return;
         setPublicLandingConfig(config);
         if (config.plans.length) setSettings(current => ({ ...current, membershipPlans: config.plans }));
         if (config.surface === 'landing') return;
-        const { user } = await getServerSession();
-        if (!cancelled) await loadAuthenticatedState(user);
+        if (!cancelled && user) await loadAuthenticatedState(user,state);
       })
       .catch(() => undefined)
       .finally(() => { if (!cancelled) setIsBootstrapping(false); });

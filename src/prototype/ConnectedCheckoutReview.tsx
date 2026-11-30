@@ -6,7 +6,7 @@ import {ChatInterfaceSwitch} from './ChatInterfaceSwitch';
 import type {FamilyMemberPlanSelection} from '../types';
 const money=(amount:number)=>amount.toLocaleString('he-IL',{minimumFractionDigits:2,maximumFractionDigits:2});
 
-export function ConnectedCheckoutReview({request,busy=false,onContinue}:{request:CreatePaymentRequest;busy?:boolean;onContinue:(selections?:FamilyMemberPlanSelection[])=>Promise<unknown>}){
+export function ConnectedCheckoutReview({request,busy=false,onContinue}:{request:CreatePaymentRequest;busy?:boolean;onContinue:(selections?:FamilyMemberPlanSelection[],quote?:OriginalCheckoutQuote)=>Promise<unknown>}){
   const key=JSON.stringify(request);
   const [state,setState]=useState<{key:string;quote?:OriginalCheckoutQuote;error?:string}>({key:''});
   const [confirming,setConfirming]=useState(false);
@@ -40,7 +40,7 @@ export function ConnectedCheckoutReview({request,busy=false,onContinue}:{request
     {!payable.length && <p role="status">אין מסלולים לתשלום בבחירה זו. מסלולים שכבר שולמו או הוראות קיימות אינם מחויבים שוב. ניתן לחזור ולבחור מסלול אחר או בן משפחה אחר.</p>}
     <button type="button" className="logic-primary logic-complete" disabled={busy || confirming || !payable.length || !matches || blocked} onClick={async()=>{
       if(!current.quote || busy || confirming || !matches || blocked)return;setConfirming(true);
-      try{await onContinue(request.familyMemberPlans ? excludeFamilyRenewalPlans(request.familyMemberPlans,lines.filter(line=>line.status!=='READY').map(line=>line.id)):undefined);}
+      try{await onContinue(request.familyMemberPlans ? excludeFamilyRenewalPlans(request.familyMemberPlans,lines.filter(line=>line.status!=='READY').map(line=>line.id)):undefined,current.quote);}
       catch(error){setState({key,error:error instanceof Error ? error.message:'לא ניתן להמשיך.'});}
       finally{setConfirming(false);}
     }}>{ORIGINAL_CHAT_TEST_ENABLED ? 'אישור הסיכום והמשך לתשלום המדומה':'אישור הסיכום והמשך לתשלום מאובטח'}</button></>}
