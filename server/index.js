@@ -427,7 +427,10 @@ const publicLandingPayload = async (request, env, url, clubId) => {
   const landingHosts = configuredHosts(env.LANDING_DOMAIN);
   const isDevelopmentPreview = env.NODE_ENV !== 'production' && url.searchParams.get('surface') === 'landing';
   const surface = landingHosts.includes(requestHost) || isDevelopmentPreview ? 'landing' : 'app';
-  const state = env.STATE_STORE ? await env.STATE_STORE.getClubState(clubId) : null;
+  const settings = env.STATE_STORE?.getClubSettings
+    ? await env.STATE_STORE.getClubSettings(clubId)
+    : (await env.STATE_STORE?.getClubState(clubId))?.payload?.settings;
+  const state = { payload: { settings } };
   const plans = Array.isArray(state?.payload?.settings?.membershipPlans)
     ? state.payload.settings.membershipPlans.filter(plan => plan?.active).map(plan => ({
       id: plan.id,
@@ -1924,10 +1927,21 @@ const handleApi = async (request, env, url) => {
       if (!session) return null;
       const account = await env.STATE_STORE.getAccount(session.club_id, session.user_id);
       if (!account) return null;
-      const current = await env.STATE_STORE.getClubState?.(session.club_id);
-      const profile = current?.payload?.users?.find(user => user.id === account.user_id) || account.profile;
-      if (!allowIncomplete && profile?.registrationIncomplete) return null;
-      return { session, account };
+      // Session restoration already loads the canonical profile below. Other
+      // requests only need a fresh access flag, not a second full club snapshot.
+      let stateAccess;
+      if (!allowIncomplete) {
+        if (env.STATE_STORE.getClubStateAccess) {
+          stateAccess = await env.STATE_STORE.getClubStateAccess(session.club_id, account.user_id);
+          const incomplete = stateAccess?.user_exists ? stateAccess.registration_incomplete : account.profile?.registrationIncomplete;
+          if (incomplete) return null;
+        } else {
+          const current = await env.STATE_STORE.getClubState?.(session.club_id);
+          const profile = current?.payload?.users?.find(user => user.id === account.user_id) || account.profile;
+          if (profile?.registrationIncomplete) return null;
+        }
+      }
+      return { session, account, stateAccess };
     };
 
     const notifyStateChange = async (stateBefore, stateAfter, targetClubId = clubId) => {
@@ -2735,8 +2749,17 @@ const handleApi = async (request, env, url) => {
       if (!env.STATE_STORE) return json({ message: 'Database is not configured' }, 503, headers);
       const identity = await getIdentity();
       if (!identity) return json({ message: 'Unauthorized' }, 401, headers);
+      const sinceRevision = url.searchParams.get('sinceRevision');
+      const noStoreHeaders = { ...headers, 'Cache-Control': 'private, no-store' };
+      // An exact match only: future/invalid revisions must receive a full
+      // authoritative snapshot. Missing users still go through recovery below.
+      if (sinceRevision !== null && /^\d+$/.test(sinceRevision)
+        && identity.stateAccess?.user_exists
+        && Number(sinceRevision) === Number(identity.stateAccess.revision)) {
+        return json({ unchanged: true, revision: Number(identity.stateAccess.revision) }, 200, noStoreHeaders);
+      }
       const state = await loadClubState(identity.session.club_id);
-      return state ? json({ ...state, payload: payloadForUser(state.payload, identity.account.user_id, identity.account.role) }, 200, headers) : new Response(null, { status: 204, headers });
+      return state ? json({ ...state, payload: payloadForUser(state.payload, identity.account.user_id, identity.account.role) }, 200, noStoreHeaders) : new Response(null, { status: 204, headers: noStoreHeaders });
     }
     if (url.pathname === '/api/state' && request.method === 'PUT') {
       if (!env.STATE_STORE) return json({ message: 'Database is not configured' }, 503, headers);
