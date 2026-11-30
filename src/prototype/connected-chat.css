@@ -1,4 +1,10 @@
 /* Static, scoped chat styles: permitted by the production style-src policy. */
+.staging-logic-chat .membership-help{margin:6px 0;min-width:0}
+.staging-logic-chat .membership-help>summary{display:flex;align-items:center;justify-content:center;list-style:none;width:44px;height:44px;cursor:pointer;border:1px solid #83745c;border-radius:50%;color:#ead298;background:#242735;font-size:20px;font-weight:700;user-select:none}
+.staging-logic-chat .membership-help>summary::-webkit-details-marker{display:none}
+.staging-logic-chat .membership-help>summary:focus-visible{outline:3px solid #ead298;outline-offset:3px}
+.staging-logic-chat .membership-help-content{margin-top:8px;padding:12px;border:1px solid #454957;border-radius:12px;background:#1b1e27;max-width:100%;overflow-wrap:break-word;font-size:14px;line-height:1.7}
+.staging-logic-chat .family-action{min-width:0}.staging-logic-chat .family-action>.family-tile{width:100%;min-height:120px}
 .staging-logic-chat{--chat-gold:#c9a867;--chat-bg:#101218;--chat-surface:#1b1e27;--chat-text:#eeeef3;color:var(--chat-text);background:var(--chat-bg);font-family:Heebo,Arial,sans-serif;overflow-wrap:anywhere;position:fixed;inset:0;z-index:45;height:100dvh;display:flex;flex-direction:column}
 .staging-logic-chat .logic-header{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid #45404e;flex-shrink:0;background:#171923}
 .staging-logic-chat .logic-heading{min-width:0;flex:1}
