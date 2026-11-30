@@ -21,7 +21,7 @@ export const chatUiEnabled=()=>{
   if(!chatUiAvailable())return false;
   // Existing user preferences/bookmarks must not strand members in the retired
   // interface. The operator's build flag still provides application rollback.
-  if(PRODUCTION_CHAT_ENABLED)return true;
+  if(PRODUCTION_CHAT_ENABLED || STAGING_CONVERSATION_ENABLED)return true;
   const requested=new URLSearchParams(window.location.search).get('ui');
   if(requested==='legacy' || requested==='chat')return requested==='chat';
   try{return sessionStorage.getItem(PREFERENCE_KEY)!=='legacy';}catch{return true;}

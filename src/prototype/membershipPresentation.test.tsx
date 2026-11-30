@@ -4,6 +4,18 @@ import {build} from 'esbuild';
 import {resolve} from 'node:path';
 import {readFileSync} from 'node:fs';
 
+test('public staging also ignores a retired interface bookmark',async()=>{
+  const globals=globalThis as Record<string,unknown>;
+  const previous=globals.window;
+  globals.window={location:{hostname:'menibl.github.io',origin:'https://menibl.github.io',search:'?ui=legacy'}};
+  try{
+    const result=await build({stdin:{contents:"export {chatUiEnabled} from './src/prototype/integration';",resolveDir:process.cwd()},bundle:true,write:false,platform:'node',format:'esm',
+      define:{__CONVERSATION_PROTOTYPE__:'true',__CHAT_ORIGINAL_TEST__:'false',__PRODUCTION_CHAT__:'false'}});
+    const fixture=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].contents).toString('base64'));
+    assert.equal(fixture.chatUiEnabled(),true);
+  }finally{globals.window=previous;}
+});
+
 test('new membership surface keeps summary/errors visible, help closed, and home action independent from checkout',async()=>{
   const globals=globalThis as Record<string,unknown>;
   const previous=globals.window;
