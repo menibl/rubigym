@@ -18,6 +18,7 @@ test('background state refresh skips hidden/overlapping work and resumes on visi
   const source = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
   assert.match(source, /if \(cancelled \|\| refreshing \|\| document.visibilityState === 'hidden'\) return;/);
   assert.match(source, /finally \{ refreshing = false; \}/);
-  assert.match(source, /document.addEventListener\('visibilitychange', refreshBilling\)/);
-  assert.match(source, /document.removeEventListener\('visibilitychange', refreshBilling\)/);
+  assert.match(source, /const refreshBilling = \(\) => void refreshClubState\(true\)/);
+  assert.match(source, /document.addEventListener\('visibilitychange', refreshWhenVisible\)/);
+  assert.match(source, /document.removeEventListener\('visibilitychange', refreshWhenVisible\)/);
 });

@@ -235,6 +235,22 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
         SELECT club_id,source_payment_id,claim_id,$4,$5 FROM released RETURNING id`, [clubId, sourcePaymentId, claimId, managerId, reason]);
       return result.rowCount === 1;
     },
+    // Read paths must not transfer/parse the entire club (including attachments)
+    // merely to check a revision or registration access. No shared snapshot cache:
+    // every check still sees a committed database revision.
+    async getClubStateAccess(clubId, userId) {
+      const result = await pool.query(`SELECT revision,
+        member.value IS NOT NULL AS user_exists,
+        member.value->'registrationIncomplete' AS registration_incomplete
+        FROM club_state LEFT JOIN LATERAL (
+          SELECT value FROM jsonb_array_elements(payload->'users') WHERE value->>'id'=$2 LIMIT 1
+        ) member ON true WHERE club_id=$1`, [clubId, userId]);
+      return result.rows[0] || null;
+    },
+    async getClubSettings(clubId) {
+      const result = await pool.query("SELECT payload->'settings' AS settings FROM club_state WHERE club_id=$1", [clubId]);
+      return result.rows[0]?.settings || null;
+    },
     async getClubState(clubId) {
       const result = await pool.query('SELECT payload, revision, updated_at FROM club_state WHERE club_id=$1', [clubId]);
       const state = result.rows[0];

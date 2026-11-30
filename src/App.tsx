@@ -45,7 +45,7 @@ import {
   INITIAL_SETTINGS,
   INITIAL_DISCOUNT_CODES
 } from './data/initialData';
-import { getClubState, getServerSession, loginWithPassword, loginWithPhone, logoutServerSession, registerFamilyMember, registerServerUser, requestPhoneCode, saveClubState, syncServerPushSubscription, updateServerPassword, verifyRegistrationPhone } from './data/clubServer';
+import { getClubState, getClubStateIfChanged, getServerSession, loginWithPassword, loginWithPhone, logoutServerSession, registerFamilyMember, registerServerUser, requestPhoneCode, saveClubState, syncServerPushSubscription, updateServerPassword, verifyRegistrationPhone } from './data/clubServer';
 import { AdminDashboard } from './components/AdminDashboard';
 import { CoachDashboard } from './components/CoachDashboard';
 import { TraineeDashboard } from './components/TraineeDashboard';
@@ -134,6 +134,7 @@ export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isBootstrapping, setIsBootstrapping] = useState(true);
   const revisionRef = useRef(0);
+  const lastFullStateRefreshRef = useRef(0);
   const lastSyncedClubStateRef = useRef<Record<string, unknown>>({});
   const hydratedRef = useRef(false);
   const pendingClubStateRef = useRef<Record<string, unknown> | null>(null);
@@ -220,6 +221,7 @@ export default function App() {
     localClubStateRef.current = payload;
     localEditsPendingRef.current = false;
     revisionRef.current = revision;
+    lastFullStateRefreshRef.current = Date.now();
     hydratedRef.current = true;
   };
 
@@ -444,13 +446,22 @@ export default function App() {
     if (!isAuthenticated || activeUser.registrationIncomplete) return;
     let cancelled = false;
     let refreshing = false;
-    const refreshClubState = async () => {
+    const refreshClubState = async (force = false) => {
       if (cancelled || refreshing || document.visibilityState === 'hidden') return;
+      // A refresh cannot be applied while local edits are being saved. Avoid
+      // competing with that save for bandwidth. Explicit billing events still
+      // request the full snapshot, subject to the existing safe-apply guards.
+      if (!force && (programSaveBlockedRef.current || savingClubStateRef.current
+        || pendingClubStateRef.current || localEditsPendingRef.current)) return;
       refreshing = true;
       try {
-        const latest = await getClubState();
+        // Retain periodic read-time repair (legacy profiles/calendar terms),
+        // even if no other device has created a revision in the meantime.
+        const requireFullState = force || Date.now() - lastFullStateRefreshRef.current >= 5 * 60 * 1000;
+        const latest = requireFullState ? await getClubState() : await getClubStateIfChanged(revisionRef.current);
+        if (requireFullState) lastFullStateRefreshRef.current = Date.now();
         if (
-          !cancelled
+          latest && !cancelled
           && !programSaveBlockedRef.current
           && !savingClubStateRef.current
           && !pendingClubStateRef.current
@@ -471,15 +482,16 @@ export default function App() {
     const refreshInterval = workspaceView === 'CHAT' ? 4000 : 10000;
     const firstRefresh = window.setTimeout(() => void refreshClubState(), 2500);
     const interval = window.setInterval(() => void refreshClubState(), refreshInterval);
-      const refreshBilling = () => void refreshClubState();
-      window.addEventListener('baly:refresh-billing', refreshBilling);
-      document.addEventListener('visibilitychange', refreshBilling);
+    const refreshBilling = () => void refreshClubState(true);
+    const refreshWhenVisible = () => void refreshClubState();
+    window.addEventListener('baly:refresh-billing', refreshBilling);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
     return () => {
       cancelled = true;
       window.clearTimeout(firstRefresh);
       window.clearInterval(interval);
-        window.removeEventListener('baly:refresh-billing', refreshBilling);
-        document.removeEventListener('visibilitychange', refreshBilling);
+      window.removeEventListener('baly:refresh-billing', refreshBilling);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
     };
   }, [isAuthenticated, workspaceView, activeUser.id, activeUser.registrationIncomplete]);
 
