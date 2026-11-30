@@ -466,6 +466,17 @@ export const sendPushTest = async (subscription: PushSubscription) => {
 
 export const getClubState = async () => isPagesDemoMode() ? readDemoState() : request<ClubStateEnvelope>('/api/state');
 
+// Only background polling uses this lightweight path. Initial hydration,
+// post-action refreshes and conflict recovery always fetch a full snapshot.
+export const getClubStateIfChanged = async (revision: number): Promise<ClubStateEnvelope | null> => {
+  if (isPagesDemoMode()) {
+    const state = readDemoState();
+    return state.revision === revision ? null : state;
+  }
+  const result = await request<ClubStateEnvelope | { unchanged: true; revision: number }>(`/api/state?sinceRevision=${revision}`);
+  return 'unchanged' in result ? null : result;
+};
+
 export const deleteServerUser = async (userId: string, password: string, successorId: string) => {
   if (isPagesDemoMode()) {
     const manager = currentDemoUser();

@@ -88,8 +88,11 @@ jobs:
       - name: Test concurrent workout program saves over isolated HTTP and PostgreSQL
         run: node scripts/test-workout-program-sync.mjs 55439 --isolated-postgres
 
-      - name: Test draft-preserving workout conflict dialog
-        run: pnpm exec tsx --test src/components/ProgramSaveConflict.test.tsx
+      - name: Test lightweight state polling and access over isolated HTTP and PostgreSQL
+        run: node scripts/test-state-loading.mjs 55439 --isolated-postgres
+
+      - name: Test draft-preserving workout conflict dialog and background refresh guards
+        run: pnpm exec tsx --test src/components/ProgramSaveConflict.test.tsx src/data/stateLoading.test.ts src/data/unifiedCheckout.test.ts
 
       - name: Test unfinished checkout recovery and production fences with fake providers only
         run: |
