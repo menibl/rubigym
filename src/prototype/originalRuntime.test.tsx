@@ -73,7 +73,8 @@ test('connected review uses server quote-only, blocks stale results and prevents
   assert.match(dashboard,/connectedChat && !reviewed/);
   assert.match(dashboard,/const connectedChat=CONNECTED_CHAT_ENABLED && stagingLogicEnabled\(\)/);
   const family=readFileSync(new URL('StagingFamilyAccount.tsx',import.meta.url),'utf8');
-  assert.match(family,/CONNECTED_CHAT_ENABLED \? <><p>יש להמשיך למנגנון הביטול המקורי/);
+  assert.match(family,/CONNECTED_CHAT_ENABLED \? <p role="status">לביטול מסלול של בן משפחה יש לפנות למנהל/);
+  assert.match(family,/לא נשלחה בקשת ביטול ולא השתנתה הגבייה/);
 });
 
 test('completion controls use a distinct accessible green without changing handlers or control sizes',()=>{

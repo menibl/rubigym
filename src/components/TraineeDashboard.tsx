@@ -8,6 +8,7 @@ import { retryPaymentApproval } from '../data/paymentApprovalRetry';
 import {STAGING_CONVERSATION_ENABLED,ORIGINAL_CHAT_TEST_ENABLED,CONNECTED_CHAT_ENABLED} from '../prototype/integration';
 import {ConnectedCheckoutReview} from '../prototype/ConnectedCheckoutReview';
 import {StagingChatForm,StagingMembershipSurface,stagingLogicEnabled} from '../prototype/StagingLogicChat';
+import {MembershipHelp} from '../prototype/MembershipHelp';
 import {StagingFamilyAccount} from '../prototype/StagingFamilyAccount';
 import {StagingFamilyPlanSteps} from '../prototype/StagingFamilyPlanSteps';
 import {familyMemberEditDraft,detachFamilyMemberDemo} from '../prototype/familyAccountModel';
@@ -2392,7 +2393,7 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
                 <div>
                   <span className="text-[11px] text-amber-300 font-bold">המנוי שלי</span>
                   <h3 className="text-2xl font-black mt-1">ניהול ובחירת מסלולים</h3>
-                  <p className="text-xs text-slate-400 mt-2">תשלום חד פעמי מפעיל מסלול לאחר אימות החיוב. בהוראת קבע, אישור הקמת ההוראה ברווחית מפעיל את המסלול בהמתנה לחיוב הראשון; כשל חיוב מאומת משהה את המסלול הרלוונטי.</p>
+                  <MembershipHelp label="הפעלת מנוי ואישור תשלום"><p className="text-xs text-slate-400 mt-2">תשלום חד פעמי מפעיל מסלול לאחר אימות החיוב. בהוראת קבע, אישור הקמת ההוראה ברווחית מפעיל את המסלול בהמתנה לחיוב הראשון; כשל חיוב מאומת משהה את המסלול הרלוונטי.</p></MembershipHelp>
                 </div>
                 <div className="rounded-xl bg-white/5 border border-white/10 p-3 min-w-52">
                   <div className="flex justify-between gap-4 text-xs">
@@ -2409,7 +2410,6 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
 
             {(!stagingLogicEnabled() || familyUsers.length===1 || chatChoice==='family-edit') && <button type="button" className="w-full rounded-2xl border border-amber-500/30 bg-slate-950 p-4 text-right text-white" onClick={() => onOpenSettings('family-add')}>
               <strong className="block text-base">הוספת בן משפחה</strong>
-              <span className="mt-1 block text-sm text-slate-300">הוסיפו בני משפחה, ואז חזרו לתשלום לבחירת מסלול לכל אחד.</span>
             </button>}
 
             {selectedMembershipPurchase ? (
@@ -2426,8 +2426,10 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
                 <StagingChatForm flowKey={`purchase:${selectedMembershipPurchase}`} onSubmit={handleMembershipCheckout} className="grid gap-4 mt-5">
                   <fieldset className="rounded-xl border border-slate-600 bg-slate-950 p-4 text-slate-100">
                     <legend className="px-2 font-bold">תוספות לאותה רכישה</legend>
-                    {membershipPurchaseMode === 'ADDON' && <p className="mb-3 text-sm">אפשר לרכוש אישי וזוגי יחד, עם כמות נפרדת לכל שירות. אין צורך במנוי Open Gym והמנוי הקיים לא ישתנה.</p>}
-                    <p className="mb-3 text-sm">בחרו הכול לפני התשלום. הוראות קבע תואמות ישולמו יחד, ותוספות חד־פעמיות בתשלום מאוחד נפרד לאחריהן.</p>
+                    <MembershipHelp label="בחירת תוספות ואופן התשלום">
+                      {membershipPurchaseMode === 'ADDON' && <p className="mb-3 text-sm">אפשר לרכוש אישי וזוגי יחד, עם כמות נפרדת לכל שירות. אין צורך במנוי Open Gym והמנוי הקיים לא ישתנה.</p>}
+                      <p className="mb-3 text-sm">בחרו הכול לפני התשלום. הוראות קבע תואמות ישולמו יחד, ותוספות חד־פעמיות בתשלום מאוחד נפרד לאחריהן.</p>
+                    </MembershipHelp>
                     {membershipAddOns.filter(plan => plan.id !== selectedMembershipPurchase).map(plan => {
                       const selected = checkoutAdditions.find(item => item.membershipType === plan.id);
                       const training = [MembershipType.PERSONAL_TRAINING, MembershipType.DUO_TRAINING].includes(plan.id as MembershipType);
@@ -2445,16 +2447,16 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
                       <select value={trainingCardSize} onChange={event => setTrainingCardSize(Number(event.target.value) as TrainingCardSize)} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-3">
                         {TRAINING_CARD_SIZES.map(size => <option key={size} value={size}>{size === 1 ? 'אימון אחד' : `${size} אימונים`} — ₪{(size * selectedMembershipPrice).toLocaleString('he-IL')}</option>)}
                       </select>
-                      <small className="mt-2 block font-normal text-slate-500">לאחר כל אימון היתרה תתעדכן. כשיישארו שני אימונים תישלח התראה למתאמן ולמאמן.</small>
                     </label>
                   )}
+                  {selectedMembershipUsesTrainingCard && <MembershipHelp label="יתרת הכרטיסייה"><p>לאחר כל אימון היתרה תתעדכן. כשיישארו שני אימונים תישלח התראה למתאמן ולמאמן.</p></MembershipHelp>}
                   <DiscountCodeField discountCodes={discountCodes} value={discountInput} onChange={setDiscountInput} applied={appliedDiscount} onApplied={setAppliedDiscount} onMessage={(message, isError) => showFeedback(message, isError ? 'error' : 'success')} />
-                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-900">
+                  <MembershipHelp label="אבטחת התשלום"><div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-900">
                     {ORIGINAL_CHAT_TEST_ENABLED ? 'שרת ו־DB מבודדים: המשך לספק תשלום מדומה בלבד. אין להזין פרטי אשראי אמיתיים.':STAGING_CONVERSATION_ENABLED ? 'תצוגת חישוב בלבד — לא נפתח דף סליקה, לא מוזנים פרטי אשראי ולא נוצר חיוב.':'התשלום מתבצע בעמוד המאובטח של RIVHIT iCredit. פרטי האשראי אינם מוזנים ואינם נשמרים באתר BALY.'}
-                  </div>
-                  {billingPeriodForPlan(selectedMembershipConfig) === 'MONTHLY_ANNUAL_COMMITMENT' && <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-xs leading-5 text-sky-900">
+                  </div></MembershipHelp>
+                  {billingPeriodForPlan(selectedMembershipConfig) === 'MONTHLY_ANNUAL_COMMITMENT' && <MembershipHelp label="מועדי חיוב והוראת קבע"><div className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-xs leading-5 text-sky-900">
                     הוראת קבע בסך ₪{selectedMembershipPrice} לחודש: 12 חיובים לפי יום פתיחת בקשת התשלום; בקשה ב־29–31 תחויב החל מ־1 בחודש הבא. תוקף המנוי נשאר עד ה־1 בחודש העוקב לחודש ששולם. אין חידוש אוטומטי; חידוש דורש את אישורכם. לפני המעבר לתשלום יוצגו המועדים לאישור.
-                  </div>}
+                  </div></MembershipHelp>}
                   {!isRivhitConfigured() && (
                     <p className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
                       שירות התשלומים עדיין אינו מחובר לשרת הציבורי. לא יתבצע חיוב עד להשלמת הגדרת השרת.
@@ -2473,7 +2475,7 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
                     <div>
                       <span className="text-[11px] font-black text-indigo-700">חשבון משפחתי</span>
                       <h3 className="mt-1 font-black text-slate-900">בחירת מסלולים ותשלום עבור בני המשפחה</h3>
-                      <p className="mt-1 text-xs leading-5 text-slate-600">בחרו לכל בן משפחה האם לכלול אותו בתשלום ואת המסלול המתאים לו. להוספת מתאמן נוסף השתמשו בכפתור למעלה.</p>
+                      <MembershipHelp label="בחירת מסלולים למשפחה"><p className="mt-1 text-xs leading-5 text-slate-600">בחרו לכל בן משפחה האם לכלול אותו בתשלום ואת המסלול המתאים לו. להוספת מתאמן נוסף השתמשו בכפתור למעלה.</p></MembershipHelp>
                     </div>
                     {activeUser.isFamilyPayer && <span className="rounded-full bg-indigo-200 px-3 py-1 text-[11px] font-bold text-indigo-900">מסלול משפחתי פעיל</span>}
                   </div>
@@ -2481,14 +2483,16 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
                   {stagingLogicEnabled()
                     ? <StagingFamilyPlanSteps members={familyUsers} plans={familyMemberPlans} catalog={membershipPlanConfigs} onChange={setFamilyMemberPlans} onEditingChange={setFamilyEditing} onSummaryReady={setChatFamilySummaryReady} initialMemberId={chatFamilyEditingMember} extrasOnly={chatFamilyExtrasOnly}/>
                     : <FamilyPlanConfigurator mode={familyBillingMode} onModeChange={setFamilyBillingMode} count={familyPurchaseCount} onCountChange={setFamilyPurchaseCount} plans={familyMemberPlans} onPlansChange={setFamilyMemberPlans} payerName={activeUser.name} payerId={activeUser.id} membershipPlans={membershipPlanConfigs} familyMembers={familyUsers} onRequestFreeze={requestFamilyFreeze} onEditingChange={setFamilyEditing} />}
-                  {familyEditing && <p role="status" className="rounded-lg bg-slate-950 p-3 font-bold text-amber-100">{stagingLogicEnabled() ? 'השלימו את הבחירה בקוביות ועברו לסיכום המשפחה לפני אישור.':'יש ללחוץ על ״אישור הבחירה״ בבן המשפחה הפתוח לפני מעבר לתשלום.'}</p>}
+                  {familyEditing && <MembershipHelp label="השלמת בחירת המסלולים"><p className="rounded-lg bg-slate-950 p-3 font-bold text-amber-100">{stagingLogicEnabled() ? 'השלימו את הבחירה בקוביות ועברו לסיכום המשפחה לפני אישור.':'יש ללחוץ על ״אישור הבחירה״ בבן המשפחה הפתוח לפני מעבר לתשלום.'}</p></MembershipHelp>}
                   <div hidden={stagingLogicEnabled() && !chatFamilySummaryReady} style={stagingLogicEnabled() && !chatFamilySummaryReady ? {display:'none'}:undefined}>
                   <fieldset className="rounded-xl border border-slate-600 p-3 space-y-2 text-sm">
                     <legend className="px-2 font-bold">אופן התשלום — ראש המשפחה משלם</legend>
                     <label className="flex items-start gap-2"><input type="radio" name="family-payment-grouping" checked={familyPaymentGrouping === 'COMBINED'} onChange={() => setFamilyPaymentGrouping('COMBINED')} />חיוב מאוחד להוראות חדשות באותה תקופה ובאותם תנאי חיוב</label>
                     <label className="flex items-start gap-2"><input type="radio" name="family-payment-grouping" checked={familyPaymentGrouping === 'SEPARATE'} onChange={() => setFamilyPaymentGrouping('SEPARATE')} />תשלום נפרד לכל בן משפחה / מסלול</label>
-                    <p className="text-xs">בן משפחה שמתווסף בהמשך או תקופות שונות מחויבים בנפרד. הוראות קיימות אינן מוחלפות או מחויבות שוב. במסלולים חד־פעמיים לא תיווצר הוראת קבע.</p>
-                    <p className="text-xs">בהוראה מאוחדת, הקפאה או הוצאת בן משפחה מחייבת פנייה למנהל להתאמת החיוב ברווחית. הקפאה באפליקציה אינה מפחיתה את החיוב אוטומטית.</p>
+                    <MembershipHelp label="חיוב משפחתי משותף או נפרד">
+                      <p className="text-xs">בן משפחה שמתווסף בהמשך או תקופות שונות מחויבים בנפרד. הוראות קיימות אינן מוחלפות או מחויבות שוב. במסלולים חד־פעמיים לא תיווצר הוראת קבע.</p>
+                      <p className="text-xs">בהוראה מאוחדת, הקפאה או הוצאת בן משפחה מחייבת פנייה למנהל להתאמת החיוב ברווחית. הקפאה באפליקציה אינה מפחיתה את החיוב אוטומטית.</p>
+                    </MembershipHelp>
                   </fieldset>
                   <DiscountCodeField discountCodes={discountCodes} value={discountInput} onChange={setDiscountInput} applied={appliedDiscount} onApplied={setAppliedDiscount} onMessage={(message, isError) => showFeedback(message, isError ? 'error' : 'success')} />
                   {connectedChat && chatFamilySummaryReady && <ConnectedCheckoutReview request={{userId:activeUser.id,userName:activeUser.name,email:activeUser.email,phone:activeUser.phone,membershipType:MembershipType.FAMILY_MEMBERSHIP,mode:'PRIMARY',familyMembersCount:familyPurchaseCount,familyName:familyPurchaseName,familyBillingMode,familyPaymentGrouping,familyMemberPlans,discountCode:appliedDiscount?.code}} busy={familyEditing || paymentStarting} onContinue={async selections=>handleFamilyCheckout(selections)}/>}
@@ -2504,7 +2508,7 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
                 {(!stagingLogicEnabled() || chatChoice==='plans') && <section>
                   <div className="mb-3">
                     <h3 className="font-black text-slate-900">בחירת מסלול ראשי</h3>
-                    <p className="text-xs text-slate-500 mt-1">אפשר לחדש, לשדרג או להחליף את המסלול הקיים.</p>
+                    <MembershipHelp label="עדכון וחידוש מסלול"><p className="text-xs text-slate-500 mt-1">אפשר לחדש, לשדרג או להחליף את המסלול הקיים.</p></MembershipHelp>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     {primaryMembershipPlans.map(planConfig => {
@@ -2514,7 +2518,7 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
                           <strong className="text-sm text-slate-900">{planConfig.label}</strong>
                           {activeUser.membershipType === plan && <span className="text-[9px] bg-amber-100 text-amber-800 rounded-full px-2 py-1 h-fit">נוכחי</span>}
                         </div>
-                        <p className="text-[11px] text-slate-500 mt-2 leading-5 flex-1">{planConfig.description}</p>
+                        {planConfig.description && <MembershipHelp label={`פרטי ${planConfig.label}`}><p>{planConfig.description}</p></MembershipHelp>}
                         <div className="flex items-end justify-between gap-3 mt-4">
                           <b className="text-xl text-slate-950">₪{planConfig.price} · {billingPeriodLabel(planConfig)}</b>
                           <button className="rounded-lg bg-slate-950 text-white text-xs font-bold px-3 py-2" onClick={() => openMembershipCheckout(plan, 'PRIMARY')}>
@@ -2535,7 +2539,7 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
                       return (
                         <article key={planConfig.id} className="rounded-2xl border border-slate-200 p-4 bg-white">
                           <strong className="text-sm text-slate-900">{planConfig.label}</strong>
-                          <p className="text-[11px] text-slate-500 mt-2 min-h-10">{planConfig.description}</p>
+                          {planConfig.description && <MembershipHelp label={`פרטי ${planConfig.label}`}><p>{planConfig.description}</p></MembershipHelp>}
                           {plan === MembershipType.PERSONAL_TRAINING && activeUser.personalTrainingRemaining !== undefined && <p className="mt-2 text-[11px] font-bold text-amber-800">יתרה: {activeUser.personalTrainingRemaining} אימונים</p>}
                           {plan === MembershipType.DUO_TRAINING && activeUser.duoTrainingRemaining !== undefined && <p className="mt-2 text-[11px] font-bold text-amber-800">יתרה: {activeUser.duoTrainingRemaining} אימונים</p>}
                           <div className="flex justify-between items-center mt-4">

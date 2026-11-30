@@ -16,7 +16,7 @@ test('production chat is opt-in; Pages and isolated builds cannot inherit its fl
   assert.match(compose,/VITE_CHAT_UI_ENABLED: \$\{VITE_CHAT_UI_ENABLED:-true\}/);
 });
 
-test('production chat renders original fields, never demo notices, and legacy preference survives navigation without changing storage',async()=>{
+test('production chat renders original fields and ignores retired user preferences without changing payment storage',async()=>{
   const globals=globalThis as Record<string,unknown>;
   const previous={window:globals.window,sessionStorage:globals.sessionStorage};
   try{
@@ -38,7 +38,8 @@ test('production chat renders original fields, never demo notices, and legacy pr
       assert.doesNotMatch(html,/<style\b|\sstyle=/,'connected chat must not require inline styles');
       if(enabled){
         assert.match(html,/הרשמה בצ׳אט/);assert.doesNotMatch(html,/נתוני בדיקה בלבד|DB מבודד|staging ·/);
-        module.rememberChatInterface('legacy');win.location.search='';assert.equal(module.chatUiEnabled(),false);
+        module.rememberChatInterface('legacy');win.location.search='';assert.equal(module.chatUiEnabled(),true);
+        win.location.search='?ui=legacy';assert.equal(module.chatUiEnabled(),true);
         win.location.search='?ui=chat';assert.equal(module.chatUiEnabled(),true);
         module.rememberChatInterface('chat');win.location.search='';assert.equal(module.chatUiEnabled(),true);
       }

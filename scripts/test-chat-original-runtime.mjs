@@ -118,7 +118,7 @@ try{
     define:{'__CONVERSATION_PROTOTYPE__':'false','__CHAT_ORIGINAL_TEST__':String(!productionClient),'__PRODUCTION_CHAT__':String(productionChat),'import.meta.env':JSON.stringify({VITE_APP_MODE:'server',VITE_API_URL:origin,VITE_PAYMENT_API_URL:origin})}});
   const client=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
   assert.equal(client.chatUiEnabled(),!productionClient || productionChat);
-  window.location.href=origin+'/?ui=legacy';window.location.search='?ui=legacy';assert.equal(client.chatUiEnabled(),false);
+  window.location.href=origin+'/?ui=legacy';window.location.search='?ui=legacy';assert.equal(client.chatUiEnabled(),productionChat);
   window.location.search='?ui=chat';assert.equal(client.chatUiEnabled(),!productionClient || productionChat);
   await client.requestPhoneCode('0500000201','REGISTER');
   const phone=await client.verifyRegistrationPhone('0500000201','1111');
