@@ -809,7 +809,7 @@ const membershipTermFor = (type, order = {}) => {
   };
 };
 
-const applyVerifiedPurchaseToUsers = (users, userId, order, amount, catalog = []) => {
+export const applyVerifiedPurchaseToUsers = (users, userId, order, amount, catalog = []) => {
   if (order.gp) {
     if (order.gp.length < 2 || order.gp.length > 30 || new Set(order.gp.map(line => `${line.memberId}:${line.membershipType}`)).size !== order.gp.length
       || order.gp.some(line => !(line.amount > 0) || !users.some(user => user.id === line.memberId))
@@ -869,10 +869,8 @@ const applyVerifiedPurchaseToUsers = (users, userId, order, amount, catalog = []
         nutritionPlanPaid: nutritionTypes.includes(order.m) ? true : candidate.nutritionPlanPaid,
         requestedWorkoutPlan: workoutTypes.includes(order.m) ? true : candidate.requestedWorkoutPlan,
         ...membershipTermFor(termType, order),
-        isMembershipFrozen: false,
-        membershipFreezeStartedAt: undefined,
-        membershipFreezeUsedAt: undefined,
-        membershipFrozenUntil: undefined,
+        // A late receipt/new purchase must not cancel a timed freeze or reset
+        // its rolling-year usage. Existing date-based guards end it naturally.
         isCancelledEarly: false,
         cancellationRequestedAt: undefined,
         cancellationEffectiveDate: undefined,

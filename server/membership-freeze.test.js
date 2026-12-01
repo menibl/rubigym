@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {freezeMember,freezeEligibility,monthAfter} from '../shared/membership-freeze.js';
 import {saveMembershipFreeze,previewFreezeBilling} from './membership-freeze.js';
 import {mergePayloadForUser} from './auth.js';
-import worker from './index.js';
+import worker,{applyVerifiedPurchaseToUsers} from './index.js';
 
 const now=new Date('2026-12-01T08:00:00Z');
 const contract={seriesId:'11111111-1111-4111-8111-111111111111',orderId:'order',status:'ACTIVE',amount:450,groupAmount:1152,groupSize:3,endsAt:'2027-11-01',paidUntil:'2027-01-01'};
@@ -30,6 +30,13 @@ test('eligibility and authorization stay server owned; parent can freeze only it
   assert.ok(freezeEligibility({...payload().users[0],membershipFreezeUsedAt:'2026-06-01'},now));
   assert.ok(freezeEligibility({...payload().users[0],membershipType:'PERSONAL_TRAINING',recurringMemberships:{}},now));
   assert.ok(freezeEligibility({...payload().users[0],recurringMemberships:{},membershipExpiry:'2026-11-01'},now));
+});
+test('a delayed verified payment cannot unfreeze access or reset annual freeze usage',()=>{
+  const frozen=freezeMember(payload(),'payer','TRAINEE','payer','request-0001',now).payload;
+  const users=applyVerifiedPurchaseToUsers(frozen.users,'payer',{m:'GROUP_ANNUAL',d:'PRIMARY',t:now.getTime()},450);
+  assert.equal(users[0].isMembershipFrozen,true);
+  assert.equal(users[0].membershipFreezeUsedAt,'2026-12-01');
+  assert.deepEqual(users[0].membershipFreezes,frozen.users[0].membershipFreezes);
 });
 test('a stale manager save cannot erase or forge server freeze journal and flags',()=>{
   const before=payload(),frozen=freezeMember(before,'payer','TRAINEE','payer','request-0001',now).payload;
