@@ -11,6 +11,7 @@ import { hasActiveWorkoutGymMembership } from '../shared/workout-gym-access.js';
 import { paidWorkoutPlanUntil } from '../shared/paid-workout-access.js';
 import { preserveExerciseWorkingValues } from '../shared/exercise-working-values.js';
 import { preserveTransferredFamilyHeads } from '../shared/family-payer-transfer.js';
+import {preserveFreezeFields} from '../shared/membership-freeze.js';
 
 const scrypt = promisify(scryptCallback);
 const sessionCookie = 'baly_session';
@@ -75,7 +76,7 @@ export const accountFromUser = async (clubId, user, password) => ({
   phone: normalizePhone(user.phone),
   passwordHash: await hashPassword(password),
   role: user.role,
-  profile: stripCredentials(user)
+  profile: stripCredentials(preserveFreezeFields(undefined,user))
 });
 
 export const ensureInitialManager = async (store, env) => {
@@ -255,6 +256,7 @@ const mergeOwnOpenGymBooking = (currentItems = [], incomingItems = [], userId, a
 export const mergePayloadForUser = (currentPayload, incomingPayload, userId, role) => {
   const current = sanitizePayload(currentPayload);
   const incoming = preserveExerciseWorkingValues(current, sanitizePayload(incomingPayload));
+  incoming.users = incoming.users.map(user => preserveFreezeFields(current.users.find(member=>member.id===user.id),user));
   // Approval tokens and consumed audit logs are only created by authenticated
   // exception endpoints, never by generic client state synchronization.
   incoming.coachArrivalApprovals = current.coachArrivalApprovals || [];

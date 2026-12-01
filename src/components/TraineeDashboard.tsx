@@ -22,6 +22,7 @@ import { hasPaidWorkoutPlanAccess } from '../../shared/paid-workout-access.js';
 import { matchesAnnouncement } from '../../shared/announcement-audience.js';
 import { WorkoutMembershipRequired } from './WorkoutMembershipRequired';
 import { HomeClubAnnouncements } from './HomeClubAnnouncements';
+import {MembershipFreezeStatus} from './MembershipFreezeStatus';
 import { uniquePayments } from '../../shared/payment-ledger.js';
 import { fitsSessionAge, isYouthSession, sessionAgeMax } from '../../shared/youth-session.js';
 import { canPurchasePlan } from '../../shared/youth-plan.js';
@@ -36,7 +37,7 @@ import { BookingCategoryPicker } from './BookingCategoryPicker';
 import { BookingFilter, matchesBookingCategory, traineeBookingCategories } from '../data/traineeBookingFilter';
 import { resolveSessionProgram } from '../data/sessionProgram';
 import { nextBookedSession } from '../data/nextBookedSession';
-import { savePersonalBooking } from '../data/clubServer';
+import { savePersonalBooking,freezeMembership } from '../data/clubServer';
 import {
   User,
   TrainingSession,
@@ -774,13 +775,22 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
   };
 
   // FREEZE MEMBERSHIP (one continuous calendar month per rolling membership year)
-  const requestFamilyFreeze = (memberId: string) => {
+  const freezeRequestIds=useRef<Record<string,string>>({});
+  const [freezingMember,setFreezingMember]=useState<string|null>(null);
+  const requestFamilyFreeze = async (memberId: string) => {
     const member = memberId === activeUser.id ? activeUser : familyUsers.find(user => user.id === memberId);
-    if (!member || member.membershipFreezeRequestedAt) return;
+    if (!member || freezingMember) return;
     if (!canUseAnnualFreeze(member)) return showFeedback('המנוי מוקפא או שהקפאת השנה כבר נוצלה.', 'error');
-    if (!confirm(`לשלוח למנהל בקשת הקפאה לחודש עבור ${member.name}? ההקפאה תתחיל רק לאחר אישור המנהל. לא יבוצע החזר אוטומטי.`)) return;
-    onUpdateUsers(users.map(user => user.id === memberId ? { ...user, membershipFreezeRequestedAt: new Date().toISOString() } : user));
-    showFeedback('בקשת ההקפאה נשלחה למנהל. עד לאישור המנוי אינו מוקפא.');
+    if (!confirm(`להקפיא את המנוי של ${member.name} לחודש רצוף החל מהיום? ההקפאה תיכנס מיד ללא אישור מאמן. לא ניתן להירשם לאימונים בזמן ההקפאה. התאמת הגבייה והקיזוז תתועד בנפרד; עד לאימות לא ישתנה החיוב ברווחית.`)) return;
+    setFreezingMember(memberId);
+    const requestId=freezeRequestIds.current[memberId] ||= crypto.randomUUID();
+    try {
+      await freezeMembership(memberId,requestId);
+      delete freezeRequestIds.current[memberId];
+      window.dispatchEvent(new Event('baly:refresh-billing'));
+      showFeedback('המנוי הוקפא לחודש ללא צורך באישור מאמן. התאמת הגבייה ממתינה לטיפול ואימות מול רווחית; לא בוצע החזר או קיזוז עדיין.');
+    }catch(error){showFeedback(error instanceof Error ? error.message:'ההקפאה לא נשמרה. נסו שוב.','error');}
+    finally{setFreezingMember(null);}
   };
   const handleFreezeMembership = () => {
     if (!freezeAvailable) {
@@ -2556,8 +2566,9 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
                 </section>}
 
                 {(!stagingLogicEnabled() || chatChoice==='policy') && <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <button disabled={!freezeAvailable || Boolean(activeUser.membershipFreezeRequestedAt)} className={`rounded-2xl border p-4 text-right ${freezeActive ? 'border-sky-200 bg-sky-50' : freezeAvailable ? 'border-slate-200 bg-white' : 'cursor-not-allowed border-slate-200 bg-slate-100 opacity-70'}`} onClick={handleFreezeMembership}>
-                    <strong className="block text-sm text-slate-900">{activeUser.membershipFreezeRequestedAt ? 'בקשת הקפאה ממתינה לאישור מנהל' : freezeActive ? 'המנוי מוקפא' : freezeAvailable ? 'בקשת הקפאת מנוי' : 'הקפאת השנה נוצלה'}</strong>
+                  <MembershipFreezeStatus user={activeUser}/>
+                  <button disabled={!freezeAvailable || Boolean(freezingMember)} className={`rounded-2xl border p-4 text-right ${freezeActive ? 'border-sky-200 bg-sky-50' : freezeAvailable ? 'border-slate-200 bg-white' : 'cursor-not-allowed border-slate-200 bg-slate-100 opacity-70'}`} onClick={handleFreezeMembership}>
+                    <strong className="block text-sm text-slate-900">{freezeActive ? 'המנוי מוקפא' : freezeAvailable ? 'הקפאת מנוי לחודש — ללא אישור מאמן' : 'הקפאת השנה נוצלה'}</strong>
                     <span className="text-[11px] text-slate-600 mt-1 block">{freezeActive ? `הקפאה רצופה עד ${activeUser.membershipFrozenUntil}; לא ניתן לבטל מוקדם.` : freezeAvailable ? 'חודש אחד רצוף, פעם אחת בכל 12 חודשים.' : 'ניתן להקפיא שוב לאחר שיחלפו 12 חודשים ממועד ההקפאה הקודמת.'}</span>
                   </button>
                   {activeUser.membershipType === MembershipType.GROUP_ANNUAL && (
@@ -2615,7 +2626,8 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
               <button onClick={() => setActiveTab('workout')}><Dumbbell size={18} /> תוכנית האימונים שלי</button>
               <button onClick={() => setActiveTab('membership')}><WalletCards size={18} /> ניהול מסלול ותשלומים</button>
               <button onClick={() => setActiveTab('card')}><QrCode size={18} /> כרטיס דיגיטלי וצ'ק־אין</button>
-              <button disabled={!freezeAvailable || Boolean(activeUser.membershipFreezeRequestedAt)} onClick={handleFreezeMembership}>❄️ {activeUser.membershipFreezeRequestedAt ? 'בקשת הקפאה ממתינה לאישור מנהל' : freezeActive ? `מוקפא עד ${activeUser.membershipFrozenUntil}` : freezeAvailable ? 'בקשת הקפאה לחודש' : 'הקפאת השנה נוצלה'}</button>
+              <MembershipFreezeStatus user={activeUser}/>
+              <button disabled={!freezeAvailable || Boolean(freezingMember)} onClick={handleFreezeMembership}>❄️ {freezeActive ? `מוקפא עד ${activeUser.membershipFrozenUntil}` : freezeAvailable ? 'הקפאה לחודש — ללא אישור מאמן' : 'הקפאת השנה נוצלה'}</button>
               {activeUser.membershipType === MembershipType.GROUP_ANNUAL && (
                 <button className="danger" onClick={handleCancelAnnualMembership}>ביטול מנוי שנתי</button>
               )}
