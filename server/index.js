@@ -8,7 +8,7 @@ import { calendarTerm, clubDate, repairCalendarMemberships } from '../shared/mem
 import { recurringPlan, recurringSchedule, recurringReceipt, recurringEvent, familyRecurringSelections } from '../shared/recurring-billing.js';
 import { applyRecurringMembershipEvent, rivhitChargeDate } from '../shared/recurring-membership-events.js';
 import { prepareRecurringIdSync, recurringId } from './recurring-id-sync.js';
-import { cardUpdateEnabled, cardUpdateOptions, updateRecurringCard } from './recurring-card-update.js';
+import { cardUpdateEnabled, cardUpdateOptions, cardUpdateRequiresRetryConsent, updateRecurringCard } from './recurring-card-update.js';
 import { discoverTodayRecurring, publicRecovery } from './bulk-recurring-recovery.js';
 import { discoverApprovedSetup } from './recurring-setup-discovery.js';
 import { continuationSale, unavailableContinuationSale, checkNoActiveContinuation, hasProviderValue, hasContinuationCardEvidence } from './checkout-continuation.js';
@@ -2876,28 +2876,33 @@ const handleApi = async (request, env, url) => {
       if (!identity) return json({ message: 'נדרשת כניסה מחדש.' }, 401, headers);
       if (identity.session.club_id !== clubId) return json({ message: 'יש לבצע את הפעולה במועדון המתאים.' }, 403, headers);
       const action = url.pathname.split('/').pop();
-      const enabled = cardUpdateEnabled(env);
+      const enabled = cardUpdateEnabled(env, identity.session.user_id);
       if (request.method === 'GET' && action === 'options') {
         const state = enabled ? await env.STATE_STORE.getClubState(identity.session.club_id) : null;
-        return json({ enabled, instructions: enabled ? cardUpdateOptions(state?.payload || {}, identity.session.user_id) : [] }, 200, headers);
+        return json({ enabled, ...(enabled ? { requiresRetryConsent: cardUpdateRequiresRetryConsent(env) } : {}),
+          instructions: enabled ? cardUpdateOptions(state?.payload || {}, identity.session.user_id) : [] }, 200, headers);
       }
       if (request.method !== 'POST' || !['start', 'complete'].includes(action)) return json({ message: 'פעולה לא מוכרת.' }, 404, headers);
       if (!enabled) return json({ message: 'עדכון כרטיס עדיין אינו מופעל. יש לפנות למנהל.' }, 503, headers);
       // Cookie authentication is not sufficient for a financial profile write.
       if (!origin || ![url.origin, new URL(env.PUBLIC_APP_URL).origin].includes(origin)) return json({ message: 'מקור הבקשה אינו מאושר.' }, 403, headers);
       const body = await request.json();
-      if (Object.keys(body).some(key => !['seriesId', 'workflowId', 'confirmed'].includes(key))) return json({ message: 'פרטי בקשה לא תקינים.' }, 400, headers);
+      if (Object.keys(body).some(key => !['seriesId', 'workflowId', 'confirmed', 'acceptProviderRetryRisk'].includes(key))) return json({ message: 'פרטי בקשה לא תקינים.' }, 400, headers);
       const providerFetch = typeof env.RIVHIT_FETCH === 'function' ? env.RIVHIT_FETCH : fetch;
       const boundedEnv = { ...env, RIVHIT_FETCH: (target, options) => providerFetch(target, { ...options, signal: AbortSignal.timeout(8000) }) };
       try {
         const result = await updateRecurringCard({ store: env.STATE_STORE, env: { ...env, CARD_UPDATE_PROVIDER_ORIGIN: new URL(rivhitBaseUrl(env)).origin },
           clubId: identity.session.club_id, payerId: identity.session.user_id, seriesId: body.seriesId, workflowId: body.workflowId,
-          action, confirmed: body.confirmed, post: (path, data) => rivhitPost(path, data, boundedEnv) });
+          action, confirmed: body.confirmed, acceptProviderRetryRisk: body.acceptProviderRetryRisk, post: (path, data) => rivhitPost(path, data, boundedEnv) });
         return json(result, 200, headers);
       } catch (error) {
         const code = /^CARD_UPDATE_[A-Z_]+$/.test(error?.message || '') ? error.message : 'CARD_UPDATE_PROVIDER_UNAVAILABLE';
         console.warn('RIVHIT card update deferred', { code });
-        return json({ code, message: code === 'CARD_UPDATE_TOKEN_NOT_VERIFIED'
+        return json({ code, message: code === 'CARD_UPDATE_RETRY_CONSENT_REQUIRED'
+          ? 'נדרש אישור מפורש לכך שרווחית עשויה לנסות לגבות חיובים קודמים שנכשלו לאחר החלפת הכרטיס.'
+          : cardUpdateRequiresRetryConsent(env)
+          ? 'עדכון הכרטיס לא אומת. האפליקציה אינה שולחת בקשת חיוב נפרדת, אך רווחית עשויה לנסות לגבות חוב קיים בעקבות העדכון. יש לבדוק את מצב ההוראה לפני ניסיון נוסף.'
+          : code === 'CARD_UPDATE_TOKEN_NOT_VERIFIED'
           ? 'הוספת הכרטיס טרם אומתה ברווחית. אפשר להשלים את הזנת הכרטיס בדף הקיים ולבדוק שוב. לא בוצע חיוב.'
           : 'לא ניתן לאשר כרגע את עדכון הכרטיס. לא נוצרה הוראה נוספת ולא נשלח חיוב חוזר. יש לבדוק מול המנהל לפני ניסיון נוסף.' }, 409, headers);
       }
