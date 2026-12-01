@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test,{beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
@@ -7,6 +7,12 @@ import {freezeMember,cancelMemberFreeze} from '../../shared/membership-freeze.js
 import {User} from '../types';
 
 const user={id:'fixture',role:'TRAINEE',name:'Fixture',membershipType:'OPEN_GYM',membershipStatus:'ACTIVE',membershipExpiry:'2027-02-01'} as User;
+// The component reads the club clock. Do not let a calendar rollover turn an
+// active-freeze rendering fixture into an expired one in a later CI run.
+beforeEach(context=>{
+  if(!('mock' in context))throw new Error('Expected an individual test context');
+  context.mock.timers.enable({apis:['Date'],now:new Date('2026-12-02T10:00:00Z')});
+});
 test('member freeze status separates access from unapplied billing and extension',()=>{
   const result=freezeMember({users:[user]},user.id,user.role,user.id,'fixture-request',new Date('2026-12-01T08:00:00Z'));
   const html=renderToStaticMarkup(<MembershipFreezeStatus user={result.payload.users[0] as User}/>);
