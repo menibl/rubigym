@@ -8,6 +8,7 @@ import { startRecurringReconciliation } from './recurring-reconciliation.js';
 import { createDatabaseStore } from './database.js';
 import { ensureInitialManager } from './auth.js';
 import { startPushReminderScheduler } from './push.js';
+import { cardUpdateRuntimeEnv } from './card-update-runtime.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 const port = Number(process.env.PORT || 8080);
@@ -17,6 +18,7 @@ const port = Number(process.env.PORT || 8080);
 // disappear as soon as the failed save is reconciled with the server state.
 const maxBodyBytes = Number(process.env.MAX_REQUEST_BODY_BYTES || 16_777_216);
 const databaseStore = await createDatabaseStore(process.env.DATABASE_URL, process.env.DATABASE_SSL);
+const applicationEnv = await cardUpdateRuntimeEnv(process.env);
 await ensureInitialManager(databaseStore, process.env);
 startPushReminderScheduler(databaseStore, process.env);
 startRecurringReconciliation(databaseStore, process.env, inspectRecurringCheckout);
@@ -118,7 +120,7 @@ const server = createServer(async (incoming, outgoing) => {
       body,
       duplex: body ? 'half' : undefined,
     });
-    const response = await worker.fetch(request, { ...process.env, ASSETS: assets, STATE_STORE: databaseStore });
+    const response = await worker.fetch(request, { ...applicationEnv, ASSETS: assets, STATE_STORE: databaseStore });
     const headers = Object.fromEntries(response.headers.entries());
     Object.assign(headers, securityHeaders);
     outgoing.writeHead(response.status, headers);

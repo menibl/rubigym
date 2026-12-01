@@ -21,6 +21,25 @@ current_sha() {
   cat "${state_dir}/current-sha"
 }
 
+write_card_update_control() {
+  local enabled=$1 directory=$2 target temporary consent
+  [[ ${enabled} == true || ${enabled} == false ]] || return 1
+  [[ ! -L ${directory} ]] || { echo 'Unsafe controls directory.' >&2; return 1; }
+  install -d -m 0755 "${directory}"
+  [[ $(stat -c '%u' "${directory}") == 0 && $(stat -c '%a' "${directory}") == 755 ]] || return 1
+  target=${directory}/card-update.json
+  [[ ! -L ${target} && ( ! -e ${target} || ( -f ${target} && $(stat -c '%u' "${target}") == 0 ) ) ]] || return 1
+  temporary=$(mktemp "${directory}/.card-update.XXXXXX")
+  consent=${enabled}
+  if ! printf '{"version":1,"enabled":%s,"acceptProviderRetryRisk":%s}\n' "${enabled}" "${consent}" > "${temporary}" \
+    || ! chmod 0644 "${temporary}" || ! mv -Tf -- "${temporary}" "${target}"; then
+    rm -f -- "${temporary}"
+    return 1
+  fi
+  echo "Card updates enabled=${enabled}; explicit member retry-risk consent remains required."
+  echo 'No card, charge, mandate or secret was changed. Apply using a separately approved restart-app.'
+}
+
 compose_current() {
   local sha
   sha=$(current_sha)
@@ -50,6 +69,12 @@ case "${command}" in
   deploy-main)
     "${DEPLOY}" deploy
     ;;
+  enable-card-updates)
+    write_card_update_control true /var/lib/gymflow-controls
+    ;;
+  disable-card-updates)
+    write_card_update_control false /var/lib/gymflow-controls
+    ;;
   rollback)
     "${DEPLOY}" rollback
     ;;
@@ -76,7 +101,7 @@ case "${command}" in
     "${DAILY}"
     ;;
   *)
-    echo "Allowed commands: status, logs, deploy-main, rollback, restart-app, refresh-monitor, refresh-runtime, security-audit, daily" >&2
+    echo "Allowed commands: status, logs, deploy-main, rollback, restart-app, enable-card-updates, disable-card-updates, refresh-monitor, refresh-runtime, security-audit, daily" >&2
     exit 2
     ;;
 esac
