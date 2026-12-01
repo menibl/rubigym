@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import {membershipFrozenOn} from '../../shared/freeze-access.js';
 import type { User } from '../types';
 import { clubDate } from '../../shared/membership-calendar.js';
 import { paymentReminderWindow, shiftReminderDate, validReminderDate } from '../../shared/payment-reminder-policy.js';
@@ -21,7 +22,7 @@ export function AdminPaymentReminderEditor({ user, onSave }: { user: User; onSav
   return <details className="w-full rounded-xl border border-slate-600 p-3 text-right text-slate-100">
     <summary className="min-h-11 cursor-pointer font-bold">תזכורות לחידוש מנוי</summary>
     <p className="my-2 text-xs text-slate-300">הודעה יומית באפליקציה ו־SMS כל 3 ימים, למשך 14 ימים מפקיעת התוקף. החל מ־10:00, שעון ישראל. חידוש תוקף או הקפאה עוצרים את התזכורות. במשפחה ההודעה נשלחת למשלם.</p>
-    <p className="my-2 text-sm">{user.paymentReminderExempt ? 'לא משלם — תזכורות כבויות' : user.isMembershipFrozen && (!user.membershipFrozenUntil || user.membershipFrozenUntil >= today) ? 'בהקפאה — תזכורות מושהות' : window ? `תקופת התזכורות: ${window.start} עד ${window.until} (כולל)` : 'לא הוגדר תאריך תוקף — לא יישלחו תזכורות'}</p>
+    <p className="my-2 text-sm">{user.paymentReminderExempt ? 'לא משלם — תזכורות כבויות' : membershipFrozenOn(user,today) ? 'בהקפאה — תזכורות מושהות' : window ? `תקופת התזכורות: ${window.start} עד ${window.until} (כולל)` : 'לא הוגדר תאריך תוקף — לא יישלחו תזכורות'}</p>
     <form className="space-y-2" onSubmit={event => {
       event.preventDefault();
       try { onSave(updatePaymentReminderSettings(user, exempt, until, today)); setError(''); }

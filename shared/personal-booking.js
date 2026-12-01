@@ -1,4 +1,5 @@
 import { membershipExpired } from './membership-calendar.js';
+import {membershipFrozenOn} from './freeze-access.js';
 import { paymentPending } from './registration-status.js';
 import { isCancelledOccurrence } from './scheduled-occurrence.js';
 import { membershipTypesForAccess } from './recurring-access.js';
@@ -88,8 +89,8 @@ export const changePersonalBooking = (payload, actorId, input, now = Date.now(),
   const participants = partner ? [payer, partner] : [payer];
   for (const user of participants) {
     if (user.registrationIncomplete || paymentPending(user)) fail(`${user.name}: יש להשלים את הרישום והתשלום.`);
-    if (user.isMembershipFrozen && (!user.membershipFrozenUntil || user.membershipFrozenUntil >= today)) fail(`${user.name}: המנוי מוקפא.`);
-    if (user.cancellationEffectiveDate && user.cancellationEffectiveDate <= today) fail(`${user.name}: המנוי בוטל.`);
+    if (membershipFrozenOn(user,session.date || today)) fail(`${user.name}: המנוי מוקפא בתאריך האימון.`);
+    if (user.cancellationEffectiveDate && user.cancellationEffectiveDate <= (session.date || today)) fail(`${user.name}: המנוי בוטל בתאריך האימון.`);
     const signed = Date.parse(user.healthDeclarationDate || '');
     const expires = new Date(signed); expires.setUTCFullYear(expires.getUTCFullYear() + 1);
     if (!user.healthDeclarationSigned || !Number.isFinite(signed) || now > expires.getTime() ||

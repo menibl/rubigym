@@ -1,4 +1,5 @@
 import { clubDate } from './membership-calendar.js';
+import {membershipFrozenOn} from './freeze-access.js';
 import { hasIncludedOpenGymAccess } from './open-gym-access.js';
 import { paymentPending } from './registration-status.js';
 
@@ -7,7 +8,7 @@ import { paymentPending } from './registration-status.js';
 export function hasActiveWorkoutGymMembership(user, now = new Date()) {
   const today = clubDate(now);
   if (!user || user.registrationIncomplete || paymentPending(user)
-    || (user.isMembershipFrozen && (!user.membershipFrozenUntil || user.membershipFrozenUntil >= today))
+    || membershipFrozenOn(user,today)
     || (user.cancellationEffectiveDate && user.cancellationEffectiveDate <= today)) return false;
   return [user.membershipType, ...(user.secondaryMemberships || [])].some(type => {
     if (!hasIncludedOpenGymAccess([type])) return false;

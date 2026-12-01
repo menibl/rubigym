@@ -22,10 +22,12 @@ import { hasPaidWorkoutPlanAccess } from '../../shared/paid-workout-access.js';
 import { matchesAnnouncement } from '../../shared/announcement-audience.js';
 import { WorkoutMembershipRequired } from './WorkoutMembershipRequired';
 import { HomeClubAnnouncements } from './HomeClubAnnouncements';
+import {MembershipFreezeStatus} from './MembershipFreezeStatus';
 import { uniquePayments } from '../../shared/payment-ledger.js';
 import { fitsSessionAge, isYouthSession, sessionAgeMax } from '../../shared/youth-session.js';
 import { canPurchasePlan } from '../../shared/youth-plan.js';
-import { membershipExpired } from '../../shared/membership-calendar.js';
+import { membershipExpired,clubDate,isCalendarMembership } from '../../shared/membership-calendar.js';
+import {membershipFrozenOn} from '../../shared/freeze-access.js';
 import { isCancelledOccurrence } from '../../shared/scheduled-occurrence.js';
 import { membershipTypesForAccess, recurringSessionBlocked } from '../../shared/recurring-access.js';
 import { RecurringMembershipNotice } from './RecurringMembershipNotice';
@@ -36,7 +38,7 @@ import { BookingCategoryPicker } from './BookingCategoryPicker';
 import { BookingFilter, matchesBookingCategory, traineeBookingCategories } from '../data/traineeBookingFilter';
 import { resolveSessionProgram } from '../data/sessionProgram';
 import { nextBookedSession } from '../data/nextBookedSession';
-import { savePersonalBooking } from '../data/clubServer';
+import { savePersonalBooking,freezeMembership,cancelMembership } from '../data/clubServer';
 import {
   User,
   TrainingSession,
@@ -287,6 +289,7 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
   };
 
   const freezeActive = isMembershipFreezeActive(activeUser);
+  const canRequestClubCancellation=isCalendarMembership(activeUser.membershipType) || Object.keys(activeUser.recurringMemberships || {}).some(isCalendarMembership);
   const freezeAvailable = canUseAnnualFreeze(activeUser);
   const cancellationEffective = isMembershipCancellationEffective(activeUser);
   const applySelectedDiscount = (amount: number) => appliedDiscount?.discountPercent
@@ -559,7 +562,8 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
     }
 
     // 0. Frozen Membership check
-    if (freezeActive) {
+    if(activeUser.cancellationEffectiveDate && session.date>=activeUser.cancellationEffectiveDate)return {eligible:false,reason:'המנוי מבוטל בתאריך האימון.'};
+    if (membershipFrozenOn(activeUser,session.date)) {
       return {
         eligible: false,
         reason: `המנוי שלך מוקפא כעת (עד ${activeUser.membershipFrozenUntil || 'תום תקופת ההקפאה'}). לא ניתן להירשם לאימונים במהלך הקפאת מנוי.`
@@ -716,7 +720,8 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
     ).length;
     if (dailyOpenGymBookings >= 2) return { eligible: false, reason: 'ניתן להירשם לעד שתי משבצות Open Gym ביום.' };
     if (!isHealthDeclarationValid()) return { eligible: false, reason: 'נדרשת הצהרת בריאות בתוקף.' };
-    if (freezeActive) return { eligible: false, reason: `המנוי מוקפא עד ${activeUser.membershipFrozenUntil || 'תום ההקפאה'}.` };
+    if (membershipFrozenOn(activeUser,og.date)) return { eligible: false, reason: `המנוי מוקפא בתאריך האימון עד ${activeUser.membershipFrozenUntil || 'תום ההקפאה'}.` };
+    if(activeUser.cancellationEffectiveDate && og.date>=activeUser.cancellationEffectiveDate)return {eligible:false,reason:'המנוי מבוטל בתאריך האימון.'};
 
     const payer = activeUser.familyPayerId ? users.find(user => user.id === activeUser.familyPayerId) : undefined;
     const isPaid = (activeUser.membershipStatus === MembershipStatus.ACTIVE && !cancellationEffective)
@@ -774,13 +779,30 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
   };
 
   // FREEZE MEMBERSHIP (one continuous calendar month per rolling membership year)
+  const freezeRequestIds=useRef<Record<string,string>>({});
+  const [freezingMember,setFreezingMember]=useState<string|null>(null);
+  const [freezeTargetId,setFreezeTargetId]=useState<string|null>(null);
+  const [freezeMonth,setFreezeMonth]=useState(clubDate().slice(0,7));
+  const [freezeError,setFreezeError]=useState('');
   const requestFamilyFreeze = (memberId: string) => {
     const member = memberId === activeUser.id ? activeUser : familyUsers.find(user => user.id === memberId);
-    if (!member || member.membershipFreezeRequestedAt) return;
+    if (!member || freezingMember) return;
     if (!canUseAnnualFreeze(member)) return showFeedback('המנוי מוקפא או שהקפאת השנה כבר נוצלה.', 'error');
-    if (!confirm(`לשלוח למנהל בקשת הקפאה לחודש עבור ${member.name}? ההקפאה תתחיל רק לאחר אישור המנהל. לא יבוצע החזר אוטומטי.`)) return;
-    onUpdateUsers(users.map(user => user.id === memberId ? { ...user, membershipFreezeRequestedAt: new Date().toISOString() } : user));
-    showFeedback('בקשת ההקפאה נשלחה למנהל. עד לאישור המנוי אינו מוקפא.');
+    setFreezeMonth(clubDate().slice(0,7));setFreezeError('');setFreezeTargetId(memberId);
+  };
+  const submitSelectedFreeze = async () => {
+    const memberId=freezeTargetId;
+    if(!memberId || freezingMember)return;
+    setFreezingMember(memberId);
+    const key=`${memberId}:${freezeMonth}`;
+    const requestId=freezeRequestIds.current[key] ||= crypto.randomUUID();
+    try {
+      await freezeMembership(memberId,requestId,freezeMonth);
+      delete freezeRequestIds.current[key];setFreezeTargetId(null);
+      window.dispatchEvent(new Event('baly:refresh-billing'));
+      showFeedback('ההקפאה נשמרה לחודש שנבחר ללא צורך באישור מאמן. הודעת התאמת גבייה נשלחה למנהל בצ׳אט; עדיין לא בוצע החזר או קיזוז.');
+    }catch(error){setFreezeError(error instanceof Error ? error.message:'ההקפאה לא נשמרה. נסו שוב.');}
+    finally{setFreezingMember(null);}
   };
   const handleFreezeMembership = () => {
     if (!freezeAvailable) {
@@ -793,26 +815,25 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
   };
 
   // CANCEL ANNUAL MEMBERSHIP (one full calendar month notice)
-  const handleCancelAnnualMembership = () => {
-    if (activeUser.cancellationEffectiveDate) {
-      showFeedback(`בקשת הביטול כבר נקלטה ותיכנס לתוקף בתאריך ${activeUser.cancellationEffectiveDate}.`, 'error');
+  const cancellationRequestIds=useRef<Record<string,string>>({});
+  const [cancellingMember,setCancellingMember]=useState<string|null>(null);
+  const requestMemberCancellation = async (memberId:string) => {
+    const member=memberId===activeUser.id ? activeUser:familyUsers.find(u=>u.id===memberId);
+    if(!member || cancellingMember)return;
+    if (member.cancellationEffectiveDate) {
+      showFeedback(`בקשת הביטול כבר נקלטה ותיכנס לתוקף בתאריך ${member.cancellationEffectiveDate}.`, 'error');
       return;
     }
     const requestedAt = new Date();
     const effectiveDate = toLocalIsoDate(addCalendarMonths(requestedAt, 1));
-    if (confirm(`בקשת הביטול תיכנס לתוקף בעוד חודש, בתאריך ${effectiveDate}.\nעד מועד זה המנוי והוראת הקבע יישארו פעילים. האם להמשיך?`)) {
-      if (onUpdateUsers) {
-        const updatedUsers = users.map(u => u.id === activeUser.id ? { 
-          ...u, 
-          isCancelledEarly: true,
-          cancellationRequestedAt: toLocalIsoDate(requestedAt),
-          cancellationEffectiveDate: effectiveDate
-        } : u);
-        onUpdateUsers(updatedUsers);
-      }
-      showFeedback(`בקשת הביטול התקבלה. המנוי יישאר פעיל עד ${effectiveDate}.`);
-    }
+    if (!confirm(`לבטל את מנוי המועדון של ${member.name}? הבקשה תיכנס לתוקף בעוד חודש, בתאריך ${effectiveDate}.\nעד אז המנוי נשאר פעיל. נשלחת למנהל הודעת התאמת גבייה; הוראת הקבע אינה מתבטלת אוטומטית ושאר בני המשפחה לא יבוטלו.`))return;
+    setCancellingMember(memberId);
+    try{const requestId=cancellationRequestIds.current[memberId] ||= crypto.randomUUID();const result=await cancelMembership(memberId,requestId);
+      delete cancellationRequestIds.current[memberId];window.dispatchEvent(new Event('baly:refresh-billing'));
+      showFeedback(`בקשת הביטול נשמרה לתאריך ${result.effectiveDate}. נשלחה הודעת התאמת גבייה למנהל; הגבייה ברווחית טרם שונתה.`);
+    }catch(error){showFeedback(error instanceof Error ? error.message:'בקשת הביטול לא נשמרה.','error');}finally{setCancellingMember(null);}
   };
+  const handleCancelAnnualMembership = ()=>void requestMemberCancellation(activeUser.id);
 
   const openMembershipCheckout = (membershipType: MembershipType, mode: 'PRIMARY' | 'ADDON') => {
     setSelectedMembershipPurchase(membershipType);
@@ -1184,7 +1205,7 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
       return;
     }
 
-    if (freezeActive) {
+    if (membershipFrozenOn(activeUser,og.date)) {
       showFeedback(`המנוי מוקפא עד ${activeUser.membershipFrozenUntil}.`, 'error');
       return;
     }
@@ -1437,6 +1458,15 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
 
   return (
     <div className="space-y-6 trainee-app" id="trainee-dashboard">
+      {freezeTargetId && <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/70 p-4"><section role="dialog" aria-modal="true" aria-labelledby="freeze-month-title" className="w-full max-w-md space-y-4 rounded-2xl border border-amber-400 bg-slate-950 p-5 text-right text-white">
+        <h2 id="freeze-month-title" className="text-lg font-bold">בחירת חודש להקפאת המנוי — {users.find(u=>u.id===freezeTargetId)?.name}</h2>
+        <label className="block">חודש ושנת ההקפאה<input aria-label="חודש ושנת ההקפאה" type="month" min={clubDate().slice(0,7)} value={freezeMonth} onChange={event=>{setFreezeMonth(event.target.value);setFreezeError('');}} className="mt-2 min-h-11 w-full rounded-xl border border-slate-500 bg-slate-900 p-3 text-white"/></label>
+        <p>ההקפאה היא לחודש הקלנדרי הנבחר. אם החודש כבר התחיל, ההקפאה תחסום הרשמות חדשות מעכשיו ועד סופו והזכאות להתאמה כספית תהיה לחודש מלא — ללא חישוב יחסי. פעילות שכבר בוצעה לא תימחק.</p>
+        <p>אין צורך באישור מאמן. נשלחת למנהל הודעת התאמת גבייה; קיזוז או שינוי הוראת הקבע לא מתבצעים אוטומטית.</p>
+        {freezeError && <p role="alert" className="text-red-300">{freezeError}</p>}
+        <button type="button" disabled={Boolean(freezingMember) || !freezeMonth} className="min-h-11 w-full rounded-xl bg-amber-400 p-3 font-bold text-black disabled:opacity-50" onClick={()=>void submitSelectedFreeze()}>{freezingMember ? 'שומר הקפאה…':'אישור ההקפאה לחודש הנבחר'}</button>
+        <button type="button" disabled={Boolean(freezingMember)} className="min-h-11 w-full rounded-xl border p-3" onClick={()=>setFreezeTargetId(null)}>חזרה ללא הקפאה</button>
+      </section></div>}
       {/* Toast Feedback */}
       {feedbackMsg && (
         <div className={`p-4 rounded-xl shadow-lg border fixed bottom-6 left-6 z-50 flex items-center gap-2 max-w-sm transition-all duration-300 transform translate-y-0 ${
@@ -2377,7 +2407,7 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
           <StagingMembershipSurface selected={Boolean(selectedMembershipPurchase)} choice={chatChoice} onChoice={choice=>{setFamilyEditing(false);setChatChoice(choice);}} onClose={()=>onHome ? onHome():setActiveTab('home')} family={familyUsers.length>1}>
             <RecurringMembershipNotice user={activeUser} plans={membershipPlanConfigs} />
             {stagingLogicEnabled() && familyUsers.length>1 && ['overview','family'].includes(chatChoice) && !selectedMembershipPurchase && <StagingFamilyAccount members={familyUsers} payments={payments} plans={membershipPlanConfigs} canManage={Boolean(activeUser.isFamilyPayer)} busy={paymentStarting}
-              onAdd={()=>onOpenSettings('family-add')} onFreeze={requestFamilyFreeze}
+              onAdd={()=>onOpenSettings('family-add')} onFreeze={requestFamilyFreeze} onCancel={memberId=>void requestMemberCancellation(memberId)}
               onEdit={(memberId,extrasOnly,draft)=>{setFamilyMemberPlans(draft || familyMemberEditDraft(familyUsers,memberId,membershipPlanConfigs,payments,extrasOnly));setFamilyPurchaseCount(familyUsers.length);setChatFamilyEditingMember(memberId);setChatFamilyExtrasOnly(Boolean(extrasOnly));setChatFamilySummaryReady(false);setChatChoice('family-edit');}}
               onDetach={memberId=>{if(!stagingLogicEnabled() || CONNECTED_CHAT_ENABLED)return false;try{onUpdateUsers(detachFamilyMemberDemo(users,activeUser.id,memberId));return true;}catch(error){showFeedback((error as Error).message,'error');return false;}}}
               onContinue={async (selections,quote)=>{setFamilyMemberPlans(selections);return handleFamilyCheckout(selections,quote);}}
@@ -2556,13 +2586,14 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
                 </section>}
 
                 {(!stagingLogicEnabled() || chatChoice==='policy') && <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <button disabled={!freezeAvailable || Boolean(activeUser.membershipFreezeRequestedAt)} className={`rounded-2xl border p-4 text-right ${freezeActive ? 'border-sky-200 bg-sky-50' : freezeAvailable ? 'border-slate-200 bg-white' : 'cursor-not-allowed border-slate-200 bg-slate-100 opacity-70'}`} onClick={handleFreezeMembership}>
-                    <strong className="block text-sm text-slate-900">{activeUser.membershipFreezeRequestedAt ? 'בקשת הקפאה ממתינה לאישור מנהל' : freezeActive ? 'המנוי מוקפא' : freezeAvailable ? 'בקשת הקפאת מנוי' : 'הקפאת השנה נוצלה'}</strong>
+                  <MembershipFreezeStatus user={activeUser}/>
+                  <button disabled={!freezeAvailable || Boolean(freezingMember)} className={`rounded-2xl border p-4 text-right ${freezeActive ? 'border-sky-200 bg-sky-50' : freezeAvailable ? 'border-slate-200 bg-white' : 'cursor-not-allowed border-slate-200 bg-slate-100 opacity-70'}`} onClick={handleFreezeMembership}>
+                    <strong className="block text-sm text-slate-900">{freezeActive ? 'המנוי מוקפא' : freezeAvailable ? 'הקפאת מנוי לחודש — ללא אישור מאמן' : 'הקפאת השנה נוצלה'}</strong>
                     <span className="text-[11px] text-slate-600 mt-1 block">{freezeActive ? `הקפאה רצופה עד ${activeUser.membershipFrozenUntil}; לא ניתן לבטל מוקדם.` : freezeAvailable ? 'חודש אחד רצוף, פעם אחת בכל 12 חודשים.' : 'ניתן להקפיא שוב לאחר שיחלפו 12 חודשים ממועד ההקפאה הקודמת.'}</span>
                   </button>
-                  {activeUser.membershipType === MembershipType.GROUP_ANNUAL && (
+                  {canRequestClubCancellation && (
                     <button className="rounded-2xl border border-red-200 bg-red-50 p-4 text-right sm:col-span-2" onClick={handleCancelAnnualMembership}>
-                      <strong className="block text-sm text-red-900">ביטול מנוי שנתי</strong>
+                      <strong className="block text-sm text-red-900">בקשת ביטול מנוי המועדון</strong>
                       <span className="text-[11px] text-red-700 mt-1 block">{activeUser.cancellationEffectiveDate ? `הביטול נקבע לתאריך ${activeUser.cancellationEffectiveDate}.` : 'הביטול נכנס לתוקף חודש לאחר הגשת הבקשה.'}</span>
                     </button>
                   )}
@@ -2615,9 +2646,10 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
               <button onClick={() => setActiveTab('workout')}><Dumbbell size={18} /> תוכנית האימונים שלי</button>
               <button onClick={() => setActiveTab('membership')}><WalletCards size={18} /> ניהול מסלול ותשלומים</button>
               <button onClick={() => setActiveTab('card')}><QrCode size={18} /> כרטיס דיגיטלי וצ'ק־אין</button>
-              <button disabled={!freezeAvailable || Boolean(activeUser.membershipFreezeRequestedAt)} onClick={handleFreezeMembership}>❄️ {activeUser.membershipFreezeRequestedAt ? 'בקשת הקפאה ממתינה לאישור מנהל' : freezeActive ? `מוקפא עד ${activeUser.membershipFrozenUntil}` : freezeAvailable ? 'בקשת הקפאה לחודש' : 'הקפאת השנה נוצלה'}</button>
-              {activeUser.membershipType === MembershipType.GROUP_ANNUAL && (
-                <button className="danger" onClick={handleCancelAnnualMembership}>ביטול מנוי שנתי</button>
+              <MembershipFreezeStatus user={activeUser}/>
+              <button disabled={!freezeAvailable || Boolean(freezingMember)} onClick={handleFreezeMembership}>❄️ {freezeActive ? `מוקפא עד ${activeUser.membershipFrozenUntil}` : freezeAvailable ? 'הקפאה לחודש — ללא אישור מאמן' : 'הקפאת השנה נוצלה'}</button>
+              {canRequestClubCancellation && (
+                <button className="danger" disabled={Boolean(cancellingMember)} onClick={handleCancelAnnualMembership}>בקשת ביטול מנוי המועדון</button>
               )}
               <button className="logout" onClick={onLogout}><LogOut size={18} /> יציאה מהחשבון</button>
             </section>

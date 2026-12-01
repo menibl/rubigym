@@ -391,6 +391,11 @@ export interface User {
   familyBillingMode?: FamilyBillingMode;
   familyMemberPlans?: FamilyMemberPlanSelection[];
   membershipFreezeRequestedAt?: string;
+  membershipFreezes?: {
+    id:string;requestId:string;startedAt:string;endsAtExclusive:string;createdAt:string;actorId:string;
+    billingStatus:string;coverageExtensionMonths:number;fullMonthCreditEligible?:boolean;billingReason:string;
+    plans:{membershipType:string;seriesId:string;orderId:string;monthlyAmount:number;combinedAmount:number;shared:boolean;paidUntil?:string;creditStatus:string}[];
+  }[];
   membershipFreezeDecisionAt?: string;
   familyCombinedAmount?: number;
 
@@ -415,6 +420,7 @@ export interface User {
   isCancelledEarly?: boolean; // Annual subscription cancelled early
   cancellationPenaltyPaid?: boolean; // 500 ILS penalty fee paid for early cancellation
   cancellationRequestedAt?: string;
+  membershipCancellationRequestId?: string;
   cancellationEffectiveDate?: string;
 
   // Custom metadata

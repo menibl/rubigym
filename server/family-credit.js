@@ -1,3 +1,4 @@
+import {membershipFrozenOn} from '../shared/freeze-access.js';
 export function familyCreditQuote(payload, userId, packageAmount, production = true, now = Date.now()) {
   const user = (payload.users || []).find(item => item.id === userId);
   const base = { packageAmount, creditAmount: 0, amountDue: packageAmount, sourcePaymentId: null };
@@ -28,7 +29,7 @@ export function validateFamilySelection(payload, payerId, plans) {
     const member = payload.users.find(user => user.id === plan.memberId);
     if (!member || (member.id !== payerId && (!payer.familyId || member.familyId !== payer.familyId || member.familyPayerId !== payerId))) throw new Error('INVALID_FAMILY_SELECTION');
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-    const frozen = member.isMembershipFrozen && (!member.membershipFrozenUntil || member.membershipFrozenUntil >= today);
+    const frozen = membershipFrozenOn(member,today);
     if (plan.participation === 'FROZEN' && !frozen) throw new Error('INVALID_FAMILY_SELECTION');
     if ((!plan.participation || plan.participation === 'INCLUDED') && frozen) throw new Error('INVALID_FAMILY_SELECTION');
     return { ...plan, memberName: member.name };

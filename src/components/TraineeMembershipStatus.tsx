@@ -1,11 +1,12 @@
 import React from 'react';
+import {membershipFrozenOn} from '../../shared/freeze-access.js';
 import { clubDate, membershipExpired } from '../../shared/membership-calendar.js';
 import { validReminderDate } from '../../shared/payment-reminder-policy.js';
 import { type User, MembershipStatus } from '../types';
 
 export function membershipStatusLabel(user: User, today = clubDate()) {
   if (user.cancellationEffectiveDate && user.cancellationEffectiveDate <= today) return 'המנוי בוטל';
-  if (user.isMembershipFrozen && (!user.membershipFrozenUntil || user.membershipFrozenUntil >= today)) return 'המנוי מוקפא';
+  if (membershipFrozenOn(user,today)) return 'המנוי מוקפא';
   if (user.registrationIncomplete) return 'בתהליך הרשמה — חסרים פרטים';
   const recurring = user.recurringMemberships?.[user.membershipType];
   if (recurring?.status === 'PAYMENT_FAILED') return 'המסלול הראשי הושהה — כשל חיוב מאומת';
@@ -27,7 +28,7 @@ export function TraineeMembershipStatus({ user }: { user: User }) {
     {user.membershipExpiryManualOverride && <p>התוקף נערך ידנית על ידי המנהל — אינו הוכחת תשלום.</p>}
     {user.offlinePaymentApproved && <p className="font-bold text-amber-200">אישור חריג מנהל — אינו מעיד כשלעצמו על תשלום במזומן או באשראי.</p>}
     {(user.registrationPaymentPending || user.familyPaymentPending) && !user.offlinePaymentApproved && <p>ממתין להשלמת תשלום</p>}
-    {user.isMembershipFrozen && (!user.membershipFrozenUntil || user.membershipFrozenUntil >= clubDate()) && <p>הקפאה עד: {user.membershipFrozenUntil || 'ללא תאריך סיום מוגדר'}</p>}
+    {membershipFrozenOn(user,clubDate()) && <p>הקפאה עד: {user.membershipFrozenUntil || 'ללא תאריך סיום מוגדר'}</p>}
     {user.paymentReminderExempt && <p>לא משלם — תזכורות תשלום כבויות (לא מעניק גישה למועדון)</p>}
   </div>;
 }
