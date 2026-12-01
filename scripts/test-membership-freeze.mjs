@@ -7,6 +7,7 @@ import {createAuthenticatedSession} from '../server/auth.js';
 import worker from '../server/index.js';
 import {clubDate} from '../shared/membership-calendar.js';
 import {monthAfter} from '../shared/membership-freeze.js';
+import {membershipFrozenOn} from '../shared/freeze-access.js';
 
 const [portArg,optIn]=process.argv.slice(2),port=Number(portArg);
 assert.equal(optIn,'--isolated-postgres');assert.ok(Number.isInteger(port)&&port>1024);
@@ -50,8 +51,26 @@ try{
   state=await store.getClubState(clubId);
   assert.equal(state.payload.users[0].cancellationEffectiveDate,monthAfter(today));
   assert.equal(state.payload.messages.filter(m=>m.id.startsWith('msg-membership-billing-') && m.receiverId==='manager').length,2);
+  await store.upsertAccount({clubId,userId:'manager',username:'fixture-manager',passwordHash:'fixture-login-disabled',role:'MANAGER',profile:{id:'manager',role:'MANAGER'}});
+  const managerSession=await createAuthenticatedSession(store,clubId,'manager');
+  const freezeId=state.payload.users.find(user=>user.id==='child').membershipFreezes[0].id;
+  const unfreeze=cookie=>fetch(origin+'/api/membership/freeze/cancel',{method:'POST',headers:{Cookie:cookie,Origin:origin,'Content-Type':'application/json'},
+    body:JSON.stringify({memberId:'child',freezeId,requestId:'undo-fixture-0001',reason:'Scheduled freeze selected by mistake'})});
+  assert.equal((await unfreeze(session.cookie)).status,403);
+  assert.deepEqual((await Promise.all([unfreeze(managerSession.cookie),unfreeze(managerSession.cookie)])).map(response=>response.status),[200,200]);
+  state=await store.getClubState(clubId);
+  const unfrozen=state.payload.users.find(user=>user.id==='child');
+  assert.equal(unfrozen.membershipFreezeReversals.length,1);assert.equal(unfrozen.membershipFreezeReversals[0].cancelledBy,'manager');
+  assert.equal(unfrozen.membershipFreezes[0].originalEndsAtExclusive,monthAfter(`${selectedMonth}-01`));
+  assert.equal(unfrozen.membershipFreezes[0].endsAtExclusive,today);assert.equal(unfrozen.membershipFreezeUsedAt,`${selectedMonth}-01`);
+  assert.equal(membershipFrozenOn(unfrozen,`${selectedMonth}-15`),false);assert.equal(unfrozen.membershipExpiry,expiry);
+  assert.equal(state.payload.users[0].cancellationEffectiveDate,monthAfter(today));assert.equal(state.payload.payments[0].amount,1152);
+  assert.equal(state.payload.messages.filter(message=>message.id.startsWith('msg-membership-unfreeze-')).length,1);
+  const afterUndo=await fetch(origin+'/api/state',{headers:{Cookie:session.cookie}});
+  const undoReload=await afterUndo.json();
+  assert.equal(undoReload.payload.users.find(user=>user.id==='child').membershipFreezeReversals.length,1);
   assert.equal(externalAttempts,0);
-  console.log(JSON.stringify({passed:true,checks:['authenticated parent HTTP calendar freeze','concurrent freeze and cancellation retries idempotent','selected future month persisted in PostgreSQL and returned after reload','manager billing chat notices exactly once','other family member and paid receipt unchanged'],externalAttempts,realCharges:0,realSms:0}));
+  console.log(JSON.stringify({passed:true,checks:['authenticated parent HTTP calendar freeze','concurrent freeze and cancellation retries idempotent','selected future month persisted in PostgreSQL and returned after reload','manager-only unfreeze and durable reversal audit','concurrent unfreeze creates one manager notice','other family member and paid receipt unchanged'],externalAttempts,realCharges:0,realSms:0}));
 }finally{
   globalThis.fetch=realFetch;if(server.listening)await new Promise(resolve=>server.close(resolve));
   await store.close();await admin.query(`DROP DATABASE "${database}"`);await admin.end();

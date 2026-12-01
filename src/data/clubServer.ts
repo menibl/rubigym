@@ -1,7 +1,7 @@
 import { Gender, MembershipStatus, Payment, User, UserRole } from '../types';
 import { isPagesDemoMode } from './appMode';
 import {getPublicLandingConfig,type PublicLandingConfig} from './publicLanding';
-import {freezeMember,requestMembershipCancellation} from '../../shared/membership-freeze.js';
+import {freezeMember,requestMembershipCancellation,cancelMemberFreeze} from '../../shared/membership-freeze.js';
 import { createDemoPayload } from './demoData';
 import { deleteClubUser, removeDeletedUserData } from '../../shared/user-deletion.js';
 import { changePersonalBooking } from '../../shared/personal-booking.js';
@@ -503,6 +503,14 @@ export async function freezeMembership(memberId:string,requestId:string,month?:s
 export async function previewMembershipFreezeBilling(memberId:string,freezeId:string) {
   if(isPagesDemoMode())return {message:'סביבת הדגמה — לא נשלחת בקשה לרווחית.'};
   return request<{message:string;plans?:{membershipType:string;providerInstructionVerified:boolean;proposedReduction:number;proposedCombinedAmount:number}[]}>('/api/membership/freeze/billing-preview',{method:'POST',body:JSON.stringify({memberId,freezeId})});
+}
+export async function cancelMembershipFreeze(memberId:string,freezeId:string,requestId:string,reason:string) {
+  if(isPagesDemoMode()) {
+    const state=readDemoState(),{user}=await getServerSession();
+    const result=cancelMemberFreeze(state.payload,user.id,user.role,memberId,freezeId,requestId,reason);
+    await saveClubState(result.payload,state.revision);return {reversal:result.reversal};
+  }
+  return request<{reversal:NonNullable<User['membershipFreezeReversals']>[number]}>('/api/membership/freeze/cancel',{method:'POST',body:JSON.stringify({memberId,freezeId,requestId,reason})});
 }
 export async function cancelMembership(memberId:string,requestId:string) {
   if(isPagesDemoMode()) {
