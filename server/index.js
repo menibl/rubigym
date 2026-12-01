@@ -64,6 +64,7 @@ import { preservePaidWorkoutPlan } from '../shared/workout-gym-access.js';
 import { updateExerciseWorkingValues } from '../shared/exercise-working-values.js';
 import { sameProviderPayment } from '../shared/payment-ledger.js';
 import { financeSyncTasks } from './finance-reconciliation.js';
+import {recordRecurringHistoryIssue,clearVerifiedHistoryIssue} from './recurring-history-issue.js';
 
 const RIVHIT_TEST_BASE_URL = 'https://testicredit.rivhit.co.il/API/PaymentPageRequest.svc';
 const RIVHIT_PRODUCTION_BASE_URL = 'https://icredit.rivhit.co.il/API/PaymentPageRequest.svc';
@@ -1079,9 +1080,14 @@ export async function inspectRecurringCheckout(env, checkout) {
   try { history = await rivhitPost('/RecurringSaleHistory', { RecurringSaleId: seriesId }, env); }
   catch { history = null; }
   state = await env.STATE_STORE.getClubState(clubId);
+  if(await recordRecurringHistoryIssue(env.STATE_STORE,clubId,{payload:state.payload,userId:current.userId,seriesId,details,history,appUrl:env.PUBLIC_APP_URL}))state = await env.STATE_STORE.getClubState(clubId);
   const prepared = prepareRecurringIdSync({ payload: state.payload, userId: current.userId, seriesId, details, history, appUrl: env.PUBLIC_APP_URL });
   if (prepared.payments.length) {
     for (const payment of prepared.payments) await persistVerifiedPurchase(env, prepared.order, { ...payment, recoveryDiscountUnknown: prepared.discountUnknown });
+    if(state.payload.users.some(user=>Object.values(user.recurringMemberships || {}).some(c=>c.seriesId===seriesId && c.billingIssue))) {
+      const through=prepared.payments.map(p=>p.historyTimestamp).filter(Boolean).sort().at(-1);
+      await clearVerifiedHistoryIssue(env.STATE_STORE,clubId,seriesId,through);
+    }
   } else {
     await persistVerifiedPurchase(env, prepared.order, { saleId: `setup-${seriesId}`, recurringSaleId: seriesId, recurringChargeNumber: 0, recurringPending: true });
   }

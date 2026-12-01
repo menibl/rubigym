@@ -21,7 +21,7 @@ export async function reconcileRecurringDaily(store, env, inspect, now = new Dat
       const awaitingSetup = !contract && Number.isFinite(age) && age >= 0 && age < 24 * 60 * 60_000;
       const interval = age < 10 * 60_000 ? 60_000 : 15 * 60_000;
       const key = awaitingSetup ? `recurring-setup:${Math.floor(now.getTime() / interval)}:${interval}:${checkout.orderId}`
-        : `recurring-check:${day}:${checkout.orderId}`;
+        : `recurring-check:${day}:${Math.floor(now.getTime() / (15 * 60_000))}:${checkout.orderId}`;
       if (!await store.claimPushDelivery(club.club_id, key)) continue;
       checked++;
       try {

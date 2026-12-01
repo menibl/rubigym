@@ -92,7 +92,7 @@ jobs:
         run: node scripts/test-state-loading.mjs 55439 --isolated-postgres
 
       - name: Test draft-preserving workout conflict dialog and background refresh guards
-        run: pnpm exec tsx --test src/components/ProgramSaveConflict.test.tsx src/data/stateLoading.test.ts src/data/unifiedCheckout.test.ts
+        run: pnpm exec tsx --test src/components/ProgramSaveConflict.test.tsx src/data/stateLoading.test.ts src/data/unifiedCheckout.test.ts src/data/recurringHistoryIssue.test.tsx
 
       - name: Test unfinished checkout recovery and production fences with fake providers only
         run: |
