@@ -7,7 +7,7 @@ This change records a separately labelled rejected ATTEMPT from authenticated Re
 
 Background inspection is bounded to twenty checkouts/45 seconds per run as before, but existing instructions are eligible once per 15-minute slot rather than once each day. The existing timer wakes every minute; persisted claims prevent duplicate work across restarts/processes. This is not a guarantee of detection within fifteen minutes during provider outages or backlog. No page, charge, retry or new mandate is created by this job.
 
-## Verified provider contract for card replacement (not yet wired/enabled)
+## Hosted card replacement implemented, disabled until merchant acceptance
 Reviewed official documents 2026-12-01:
 - https://rivhit-api.readme.io/docs/create-credit-card-token
 - https://icredit.rivhit.co.il/API/PaymentPageRequest.svc/help/operations/RecurringSaleUpdateToken
@@ -17,12 +17,28 @@ GetUrl SaleType=3 creates a hosted token-only page, without a charge. Its item U
 
 RecurringSaleUpdateToken accepts the EXISTING RecurringSaleId and newly verified Token. Never use CreateSale or SaleChargeToken to update the card, and do not create another recurring instruction. No PAN/CVV/card token may be read or typed into our app, returned by our API, saved in club JSON/account profiles, exposed to logs or included in analytics. A new opaque token is handled only server-to-server.
 
-Required before enabling a card-update button:
-1. Actual family payer authorization, corroborated same-series ownership including audited payer transfers. Update only the selected series and disclose all family members sharing it.
-2. Separate encrypted durable card-update workflow with server-created nonce, private hosted-page capability and expiry. Never allow a browser-supplied arbitrary token, series or callback to choose the target.
-3. Authenticate completion through server-to-server SaleDetails/Verify at amount zero, verify token-only mode and bound nonce before calling UpdateToken.
-4. Series lock, compare-before-write, durable dispatched marker and read-back proving the new Token AND unchanged amount, count, schedule, payer and member allocations. Resolve a lost update response by reading; never blindly replay unknown financial writes.
-5. Integrate authorized card-change proofs with existing invoice-payer transfer/name-sync proof chains (which currently include the original token); otherwise a legitimate update would invalidate their ownership/safety checks.
-6. Keep debt/failed-payment status until a genuine payment is verified. Updating a card does not pay a past failed charge; no automatic retry is authorized by this feature request.
+Implemented in `server/recurring-card-update.js`, `recurring-card-proof.js`, the authenticated `/api/payments/rivhit/card-update/{options,start,complete}` routes and `RecurringCardUpdate.tsx`:
+1. Only the current invoice payer can update a series (including audited family-payer transfers). The preview discloses every beneficiary/plan sharing it. Other series are not affected.
+2. Separate AES-GCM authenticated encrypted SQL journal in the existing continuation table, namespaced by series AND current payer. No schema change and no token in club JSON/accounts. Browser sends only series/workflow ids and explicit consent, never a token. Callback query is not trusted as proof.
+3. Token-only GetUrl journal binds random nonce and payer. SaleDetails must match the stored page, nonce, zero amount, no recurring id, valid token and SaleId; Verify must return VERIFIED at amount zero. SaleDetails does not document a SaleType field; the immutable server request journal proves SaleType=3 instead of inventing a response field.
+4. Shared provider-series advisory lock (also used by payer transfers/name sync), ownership/allocation fingerprint, financial-settings/counters proof, durable dispatch markers and provider read-back. An ambiguous write is READ-BACK ONLY; a lost page response or expired unconfirmed flow is held for review, not automatically recreated.
+5. Confirmed token-change proofs extend the original immutable invoice-payer proof. Unrelated amount/calendar/ownership changes still fail closed. A name-sync worker cannot treat a card change as authorization for financial changes.
+6. NO payment receipt, access, debt or club-state mutation by the card workflow. Existing failed charges remain unresolved until genuine payment verification. No CreateSale, SaleChargeToken, ChargePendingSale, new recurring setup or arrears retry call exists in this workflow. The adapter allowlists exact operations/fields.
 
-No card-update UI or live provider writes are enabled in this change. That part remains outstanding; the reporting PR must not be described as implementing hosted card replacement.
+### Live activation prerequisites (NOT performed in this PR)
+The route defaults to disabled and the member button is hidden until all server settings are present:
+- `RIVHIT_ENABLE_CARD_UPDATE=true`
+- `RIVHIT_CARD_UPDATE_GROUP_PRIVATE_TOKEN`: a merchant-authorized hosted tokenization page capability (configure securely; never share/log it).
+- Existing `PAYMENT_SIGNING_SECRET`, `PUBLIC_APP_URL` and encrypted SQL storage/series locks.
+- `RIVHIT_CARD_UPDATE_NO_RETRY_CONFIRMED=true`: set ONLY after Rivhit confirms that UpdateToken on this merchant's existing failed series will not itself initiate an immediate arrears retry. The official endpoint describes replacement, but does not explicitly guarantee this merchant-specific behavior.
+
+Before enabling, validate tokenization permissions, zero-charge SaleDetails/Verify shape, same-series read-back and no immediate retry in a provider sandbox. This PR uses fake providers ONLY and cannot certify merchant permissions or real gateway behavior. No real cards have been replaced, no debt collected and no SMS sent. Settings are server-side and Docker already loads its configured env file; no credentials or deployment changes are committed.
+
+Normal member return/back resumes the original page. Unknown/expired page outcomes require operator review rather than an unsafe fresh token page. No recurring instruction is cancelled or recreated. The update does not replace the existing payment-reconciliation mechanism.
+
+### Observed live users, 2026-12-01 (read/sync only)
+- Inbal Schneider: last recorded actual payment 500 ILS on Nov 2; paid coverage through Dec 1 exclusive; instruction itself continues through Nov 2027.
+- Nehorai Shilo: recurring Open Gym still PENDING_FIRST_CHARGE; last previous one-off payment 280 ILS on Oct 5. No verified December payment shown.
+- Existing no-charge sync for both returned that setup was already approved. This is NOT evidence of a December charge, nor proof of a blocked card. No card/debt/checkout release was performed.
+
+Tests cover personal/shared series, consent/current payer/CSRF/club/session checks, zero-charge payload, duplicate clicks, durable resume, lost page/update response, rejected update/no replay even after expiry, binding/nonce/amount/Verify failures, unchanged member allocation/paidUntil/debt, encrypted storage, and payer-transfer/name-sync proof compatibility. Live activation remains separate from merging the code.

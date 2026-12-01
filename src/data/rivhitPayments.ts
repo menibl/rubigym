@@ -125,6 +125,22 @@ const paymentApiBase = () => (import.meta.env.VITE_PAYMENT_API_URL || (typeof wi
 
 export const isRivhitConfigured = () => Boolean(paymentApiBase());
 
+export interface CardUpdateInstruction { seriesId: string; amount: number; members: {userId: string; name: string; type: string; amount: number}[] }
+export interface CardUpdateResult {stage: string; workflowId: string; url?: string; last4?: string}
+export async function recurringCardUpdateOptions(): Promise<{enabled: boolean; instructions: CardUpdateInstruction[]}> {
+  if (STAGING_CONVERSATION_ENABLED) return {enabled: false, instructions: []};
+  const response = await fetch(`${paymentApiBase()}/api/payments/rivhit/card-update/options`, {credentials: 'include'});
+  if (!response.ok) throw new Error('לא ניתן לקרוא את אפשרויות עדכון הכרטיס.');
+  return response.json();
+}
+export async function recurringCardUpdate(action: 'start' | 'complete', body: {seriesId: string; workflowId?: string; confirmed?: boolean}): Promise<CardUpdateResult> {
+  const response = await fetch(`${paymentApiBase()}/api/payments/rivhit/card-update/${action}`, {method: 'POST', credentials: 'include',
+    headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.message || 'עדכון הכרטיס לא אומת. לא נוצר חיוב נוסף.');
+  return result;
+}
+
 const navigateCheckout=(url:string)=>{
   if(ORIGINAL_CHAT_TEST_ENABLED){
     const gateway=new URL(url);

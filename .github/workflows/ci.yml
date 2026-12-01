@@ -91,8 +91,11 @@ jobs:
       - name: Test lightweight state polling and access over isolated HTTP and PostgreSQL
         run: node scripts/test-state-loading.mjs 55439 --isolated-postgres
 
+      - name: Test durable zero-charge card replacement with isolated SQL and fake providers
+        run: node scripts/test-recurring-card-update.mjs 55439 --isolated-postgres
+
       - name: Test draft-preserving workout conflict dialog and background refresh guards
-        run: pnpm exec tsx --test src/components/ProgramSaveConflict.test.tsx src/data/stateLoading.test.ts src/data/unifiedCheckout.test.ts src/data/recurringHistoryIssue.test.tsx
+        run: pnpm exec tsx --test src/components/ProgramSaveConflict.test.tsx src/data/stateLoading.test.ts src/data/unifiedCheckout.test.ts src/data/recurringHistoryIssue.test.tsx src/data/recurringCardUpdate.test.tsx
 
       - name: Test unfinished checkout recovery and production fences with fake providers only
         run: |
