@@ -10,6 +10,15 @@ export function CardUpdateScope({instruction}: {instruction: CardUpdateInstructi
   </>;
 }
 
+export function CardUpdateRetryConsent({checked, disabled, onChange}: {checked: boolean; disabled: boolean; onChange: (value: boolean) => void}) {
+  return <div role="alert" className="space-y-3 rounded-lg border border-rose-400 bg-rose-950 p-3 text-rose-100">
+    <strong>בדיקה מוגבלת — ייתכן ניסיון גבייה של חוב קיים</strong>
+    <p>עדיין לא אומת אם רווחית מפעילה ניסיון גבייה אוטומטי לחיובים קודמים שנכשלו לאחר החלפת הכרטיס. ייתכן חיוב בפועל בכרטיס החדש. בהוראה משותפת הדבר חל על ההוראה המשפחתית כולה.</p>
+    <label className="flex items-start gap-3"><input type="checkbox" checked={checked} disabled={disabled} onChange={event => onChange(event.target.checked)} className="mt-1 h-5 w-5 shrink-0"/>
+      <span>אני מאשר/ת החלפת כרטיס בהוראה זו גם אם רווחית תנסה בעקבותיה לגבות חיובים קודמים שנכשלו.</span></label>
+  </div>;
+}
+
 // No card input, PAN, expiry or token ever enters the application. This control
 // is for the authenticated payer only; the server independently reauthorizes.
 export function RecurringCardUpdate({userId}: {userId: string}) {
@@ -17,16 +26,18 @@ export function RecurringCardUpdate({userId}: {userId: string}) {
   const [selected, setSelected] = useState<CardUpdateInstruction | null>(null);
   const [pending, setPending] = useState<{seriesId: string; workflowId: string} | null>(null);
   const [busy, setBusy] = useState(false);
+  const [requiresRetryConsent, setRequiresRetryConsent] = useState(false);
+  const [retryAccepted, setRetryAccepted] = useState(false);
   const [message, setMessage] = useState('');
   const submitted = useRef(false);
   const storageKey = `baly_card_update:${userId}`;
   const complete = async (item: {seriesId: string; workflowId: string}) => {
     if (submitted.current) return;
-    submitted.current = true; setBusy(true); setMessage('בודק את עדכון הכרטיס מול רווחית — ללא חיוב…');
+    submitted.current = true; setBusy(true); setMessage('בודק את השלמת עדכון הכרטיס בהוראה הקיימת…');
     try {
       const result = await recurringCardUpdate('complete', item);
-      if (result.stage !== 'CONFIRMED') throw new Error('עדכון הכרטיס עדיין בבדיקה. לא נשלח חיוב חוזר.');
-      setMessage(`הכרטיס עודכן בהוראה הקיימת${result.last4 ? ` (מסתיים ב־${result.last4})` : ''}. חיובים שנכשלו לא שולמו בפעולה זו; הסדרתם נבדקת בנפרד.`);
+      if (result.stage !== 'CONFIRMED') throw new Error('עדכון הכרטיס עדיין בבדיקה. יש לבדוק את מצב ההוראה לפני ניסיון נוסף.');
+      setMessage(`הכרטיס עודכן בהוראה הקיימת${result.last4 ? ` (מסתיים ב־${result.last4})` : ''}. עדכון כרטיס אינו אישור תשלום. סטטוס החיובים יתעדכן רק לאחר אימות נפרד מול רווחית.`);
       setPending(null); setSelected(null);
       try { sessionStorage.removeItem(storageKey); } catch { /* storage is optional */ }
       const url = new URL(window.location.href);
@@ -40,6 +51,7 @@ export function RecurringCardUpdate({userId}: {userId: string}) {
     recurringCardUpdateOptions().then(options => {
       if (cancelled || !options.enabled) return;
       setInstructions(options.instructions);
+      setRequiresRetryConsent(Boolean(options.requiresRetryConsent));
       const url = new URL(window.location.href);
       let saved: {seriesId: string; workflowId: string} | null = null;
       try { saved = JSON.parse(sessionStorage.getItem(storageKey) || 'null'); } catch { /* no resume pointer */ }
@@ -55,10 +67,11 @@ export function RecurringCardUpdate({userId}: {userId: string}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);
   const start = async () => {
-    if (!selected || submitted.current) return;
+    if (!selected || submitted.current || (requiresRetryConsent && !retryAccepted)) return;
     submitted.current = true; setBusy(true); setMessage('פותח דף מאובטח לעדכון הכרטיס בלבד…');
     try {
-      const result: CardUpdateResult = await recurringCardUpdate('start', {seriesId: selected.seriesId, confirmed: true});
+      const result: CardUpdateResult = await recurringCardUpdate('start', {seriesId: selected.seriesId, confirmed: true,
+        ...(requiresRetryConsent ? {acceptProviderRetryRisk: retryAccepted} : {})});
       const pointer = {seriesId: selected.seriesId, workflowId: result.workflowId};
       setPending(pointer);
       try { sessionStorage.setItem(storageKey, JSON.stringify(pointer)); } catch { /* redirect also includes the opaque ids */ }
@@ -72,15 +85,16 @@ export function RecurringCardUpdate({userId}: {userId: string}) {
   if (!instructions.length) return null;
   return <section dir="rtl" className="my-3 rounded-xl border border-amber-500/40 bg-slate-950 p-4 text-sm text-amber-100" aria-label="החלפת כרטיס להוראת קבע קיימת">
     <h3 className="font-bold">עדכון כרטיס להוראת קבע</h3>
-    <p>החלפת כרטיס בלבד, באותה הוראה. אין חיוב כעת, אין הוראה נוספת ואין תשלום חוזר על חוב.</p>
-    <div className="mt-2 flex flex-col gap-2">{instructions.map(item => <button key={item.seriesId} disabled={busy} onClick={() => {setSelected(item); setMessage('');}}
+    <p>{requiresRetryConsent ? 'החלפת כרטיס באותה הוראה, ללא יצירת הוראה נוספת. רווחית עשויה לנסות לגבות חוב קיים לאחר ההחלפה — נדרש אישורך המפורש.' : 'החלפת כרטיס בלבד, באותה הוראה. אין חיוב כעת, אין הוראה נוספת ואין תשלום חוזר על חוב.'}</p>
+    <div className="mt-2 flex flex-col gap-2">{instructions.map(item => <button key={item.seriesId} disabled={busy} onClick={() => {setSelected(item); setRetryAccepted(false); setMessage('');}}
       className="rounded-lg border border-amber-400/50 p-3 text-right disabled:opacity-50">עדכון כרטיס — {Array.from(new Set(item.members.map(member => member.name))).join(', ')} · ₪{item.amount.toFixed(2)} להוראה</button>)}</div>
     {selected && <div className="mt-3 space-y-2 rounded-lg border border-amber-400 p-3">
       <CardUpdateScope instruction={selected} />
-      <button disabled={busy} onClick={() => void start()} className="rounded-lg bg-amber-400 px-4 py-3 font-bold text-slate-950 disabled:opacity-50">מאשר/ת — מעבר לרווחית לעדכון כרטיס ללא חיוב</button>
+      {requiresRetryConsent && <CardUpdateRetryConsent checked={retryAccepted} disabled={busy} onChange={setRetryAccepted}/>}
+      <button disabled={busy || (requiresRetryConsent && !retryAccepted)} onClick={() => void start()} className="rounded-lg bg-amber-400 px-4 py-3 font-bold text-slate-950 disabled:opacity-50">{requiresRetryConsent ? 'מאשר/ת את הסיכון — מעבר לרווחית לעדכון כרטיס' : 'מאשר/ת — מעבר לרווחית לעדכון כרטיס ללא חיוב'}</button>
       <button disabled={busy} onClick={() => setSelected(null)} className="mr-3 underline">ביטול</button>
     </div>}
-    {pending && <button disabled={busy} className="mt-3 rounded-lg border border-amber-300 p-3 disabled:opacity-50" onClick={() => void complete(pending)}>בדיקת השלמת עדכון הכרטיס — ללא חיוב</button>}
+    {pending && <button disabled={busy} className="mt-3 rounded-lg border border-amber-300 p-3 disabled:opacity-50" onClick={() => void complete(pending)}>השלמת עדכון הכרטיס בהוראה הקיימת</button>}
     {message && <p role="status" className="mt-3">{message}</p>}
   </section>;
 }

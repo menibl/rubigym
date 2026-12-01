@@ -26,11 +26,20 @@ Implemented in `server/recurring-card-update.js`, `recurring-card-proof.js`, the
 6. NO payment receipt, access, debt or club-state mutation by the card workflow. Existing failed charges remain unresolved until genuine payment verification. No CreateSale, SaleChargeToken, ChargePendingSale, new recurring setup or arrears retry call exists in this workflow. The adapter allowlists exact operations/fields.
 
 ### Live activation prerequisites (NOT performed in this PR)
-The route defaults to disabled and the member button is hidden until all server settings are present:
+The route defaults to disabled and the member button is hidden. Regular (non-pilot) activation requires all these server settings:
 - `RIVHIT_ENABLE_CARD_UPDATE=true`
 - `RIVHIT_CARD_UPDATE_GROUP_PRIVATE_TOKEN`: a merchant-authorized hosted tokenization page capability (configure securely; never share/log it).
 - Existing `PAYMENT_SIGNING_SECRET`, `PUBLIC_APP_URL` and encrypted SQL storage/series locks.
 - `RIVHIT_CARD_UPDATE_NO_RETRY_CONFIRMED=true`: set ONLY after Rivhit confirms that UpdateToken on this merchant's existing failed series will not itself initiate an immediate arrears retry. The official endpoint describes replacement, but does not explicitly guarantee this merchant-specific behavior.
+
+### Explicitly consented limited pilot (follow-up, Dec 1)
+The operator has requested a manual pilot to observe whether Rivhit retries an existing failed debit. Do NOT set NO_RETRY_CONFIRMED merely to bypass that unknown. Instead, with ENABLE_CARD_UPDATE=true and the tokenization capability configured, set `RIVHIT_CARD_UPDATE_PILOT_PAYER_IDS` to the exact approved authenticated payer id(s), comma-separated. Keep NO_RETRY_CONFIRMED unset/false until there is actual evidence/confirmation. Empty list, wildcard and an unlisted member do not enable the pilot. IDs are not names/usernames and are not accepted from browser input.
+
+Only an allowlisted actual invoice payer sees the control. The UI discloses all beneficiaries and expressly warns that the provider may attempt prior failed debits and that this can cause a REAL charge to the new card. A separate unchecked checkbox blocks continuing until `acceptProviderRetryRisk === true`; the server enforces this independently and journals version/payer/timestamp in encrypted SQL. Existing unfinished flows without this consent cannot complete in pilot mode; they must be explicitly resumed/consented first. Revoking pilot eligibility blocks all further card operations. No manager or agent enters a card or runs the pilot on behalf of a member.
+
+The app still sends only the token-only page request and the same-series UpdateToken, never a separate collection/retry/charge command. That does NOT guarantee the provider itself will not collect. Card-update success is NOT reported as a paid or unpaid debt; separate receipt verification remains authoritative. A changed charge counter during read-back causes review without replaying the update. Do not repeat the update to investigate an ambiguous result; inspect the provider series/history instead.
+
+No live pilot has been enabled by this code change. Selecting the pilot account, deploying via the approved branch flow and securely configuring the merchant settings are separate activation steps. No real card updates or charges were performed during development/tests.
 
 Before enabling, validate tokenization permissions, zero-charge SaleDetails/Verify shape, same-series read-back and no immediate retry in a provider sandbox. This PR uses fake providers ONLY and cannot certify merchant permissions or real gateway behavior. No real cards have been replaced, no debt collected and no SMS sent. Settings are server-side and Docker already loads its configured env file; no credentials or deployment changes are committed.
 
