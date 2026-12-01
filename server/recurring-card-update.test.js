@@ -237,6 +237,23 @@ test('unconfirmed provider retry behavior enables only exact pilot payers and re
   assert.ok(f.calls.every(item => !/Charge|CreateSale/.test(item.path)));
 });
 
+test('general activation still enforces independent payer ownership and explicit retry-risk consent', async () => {
+  const f = fixture(true);
+  f.env.RIVHIT_CARD_UPDATE_NO_RETRY_CONFIRMED = 'false';
+  f.env.RIVHIT_CARD_UPDATE_ALLOW_ALL_WITH_RETRY_CONSENT = 'true';
+  const configured = {...f.env, STATE_STORE: f.store};
+  assert.equal(cardUpdateEnabled(configured, 'payer'), true);
+  assert.equal(cardUpdateEnabled(configured, 'child'), true);
+  await assert.rejects(f.run({action: 'start', confirmed: true}), /RETRY_CONSENT_REQUIRED/);
+  await assert.rejects(f.run({action: 'start', confirmed: true, acceptProviderRetryRisk: true, payerId: 'child'}), /NOT_PAYER/);
+  assert.equal(f.calls.length, 0);
+  const before = structuredClone(f.payload);
+  const start = await f.run({action: 'start', confirmed: true, acceptProviderRetryRisk: true});
+  await f.run({action: 'complete', workflowId: start.workflowId});
+  assert.deepEqual(f.payload, before);
+  assert.equal(f.calls.filter(call => call.path === '/RecurringSaleUpdateToken').length, 1);
+});
+
 test('pilot revocation stops completion; an old unconsented page cannot be silently used under pilot mode', async () => {
   const f = fixture();
   const started = await f.run({action: 'start', confirmed: true});

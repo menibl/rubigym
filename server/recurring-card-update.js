@@ -11,7 +11,8 @@ const uuid = value => Boolean(recurringId(value) && value !== '00000000-0000-000
 const pilotPayers = env => String(env.RIVHIT_CARD_UPDATE_PILOT_PAYER_IDS || '').split(',').map(value => value.trim()).filter(Boolean);
 export const cardUpdateRequiresRetryConsent = env => env.RIVHIT_CARD_UPDATE_NO_RETRY_CONFIRMED !== 'true';
 export const cardUpdateEnabled = (env, payerId) => env.RIVHIT_ENABLE_CARD_UPDATE === 'true'
-  && (!cardUpdateRequiresRetryConsent(env) || (typeof payerId === 'string' && pilotPayers(env).includes(payerId))) && Boolean(env.RIVHIT_CARD_UPDATE_GROUP_PRIVATE_TOKEN
+  && (!cardUpdateRequiresRetryConsent(env) || env.RIVHIT_CARD_UPDATE_ALLOW_ALL_WITH_RETRY_CONSENT === 'true'
+    || (typeof payerId === 'string' && pilotPayers(env).includes(payerId))) && Boolean(env.RIVHIT_CARD_UPDATE_GROUP_PRIVATE_TOKEN
   && env.PAYMENT_SIGNING_SECRET && env.PUBLIC_APP_URL && env.STATE_STORE?.withRecurringSeriesLock
   && env.STATE_STORE?.getRecurringContinuation && env.STATE_STORE?.saveRecurringContinuation);
 

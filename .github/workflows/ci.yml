@@ -68,6 +68,9 @@ jobs:
       - name: Test server runtime and OpenClaw resource limits
         run: bash deploy/tests/server-runtime.test.sh
 
+      - name: Test non-secret general card-update operator controls
+        run: bash deploy/tests/card-update-control.test.sh
+
       - name: Test promotion gate
         run: node --test deploy/tests/promotion-gate.test.mjs
 

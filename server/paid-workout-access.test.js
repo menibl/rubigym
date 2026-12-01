@@ -61,7 +61,9 @@ test('family program receipts are scoped to included beneficiaries and never bor
 
 test('server supplies only beneficiary entitlement, not payer financial details, and never trusts client projections', () => {
   const today = clubDate();
-  const trainee = { ...user, familyId: 'family', familyPayerId: 'payer', membershipPlanExpiries: { WORKOUT_COACHING: '2099-01-01' } };
+  // This projection uses the real club date. Keep the gym fixture current too;
+  // the fixed November clock belongs only to the pure entitlement tests above.
+  const trainee = { ...user, membershipExpiry: '2099-01-01', familyId: 'family', familyPayerId: 'payer', membershipPlanExpiries: { WORKOUT_COACHING: '2099-01-01' } };
   const family = { ...receipt, date: today, traineeId: 'payer', amount: 777, membershipTypePurchased: 'FAMILY_MEMBERSHIP',
     familyMemberPlans: [{ memberId: 'u', participation: 'INCLUDED', membershipType: 'WORKOUT_COACHING' }] };
   const payload = { users: [trainee, { id: 'payer', role: 'TRAINEE', familyId: 'family' }], payments: [family],
