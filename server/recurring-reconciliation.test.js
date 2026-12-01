@@ -3,6 +3,15 @@ import assert from 'node:assert/strict';
 import { reconcileRecurringDaily } from './recurring-reconciliation.js';
 
 const env = { PAYMENT_SIGNING_SECRET: 'fixture-only', PUBLIC_APP_URL: 'https://club.test' };
+test('existing instructions are checked again after a 15-minute slot, not only on the next day',async()=>{
+  const {store}=fixture();let calls=0;
+  const inspect=async()=>{calls++;};
+  await reconcileRecurringDaily(store,env,inspect,new Date('2026-11-01T10:00:00Z'));
+  await reconcileRecurringDaily(store,env,inspect,new Date('2026-11-01T10:14:59Z'));
+  assert.equal(calls,1);
+  await reconcileRecurringDaily(store,env,inspect,new Date('2026-11-01T10:15:00Z'));
+  assert.equal(calls,2);
+});
 function fixture() {
   const claims = new Set();
   const checkout = { orderId: 'o', userId: 'u', endsAt: '2027-11-01', orderSnapshot: { rc: 1 } };

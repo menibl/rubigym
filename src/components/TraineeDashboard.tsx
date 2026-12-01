@@ -31,6 +31,7 @@ import {membershipFrozenOn} from '../../shared/freeze-access.js';
 import { isCancelledOccurrence } from '../../shared/scheduled-occurrence.js';
 import { membershipTypesForAccess, recurringSessionBlocked } from '../../shared/recurring-access.js';
 import { RecurringMembershipNotice } from './RecurringMembershipNotice';
+import { RecurringCardUpdate } from './RecurringCardUpdate';
 import { PendingCheckoutRecovery } from './PendingCheckoutRecovery';
 import { getGenderLabel } from '../data/userProfile';
 import { WeeklyCalendar } from './WeeklyCalendar';
@@ -2406,6 +2407,7 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
         {activeTab === 'membership' && (
           <StagingMembershipSurface selected={Boolean(selectedMembershipPurchase)} choice={chatChoice} onChoice={choice=>{setFamilyEditing(false);setChatChoice(choice);}} onClose={()=>onHome ? onHome():setActiveTab('home')} family={familyUsers.length>1}>
             <RecurringMembershipNotice user={activeUser} plans={membershipPlanConfigs} />
+            <RecurringCardUpdate key={activeUser.id} userId={activeUser.id} />
             {stagingLogicEnabled() && familyUsers.length>1 && ['overview','family'].includes(chatChoice) && !selectedMembershipPurchase && <StagingFamilyAccount members={familyUsers} payments={payments} plans={membershipPlanConfigs} canManage={Boolean(activeUser.isFamilyPayer)} busy={paymentStarting}
               onAdd={()=>onOpenSettings('family-add')} onFreeze={requestFamilyFreeze} onCancel={memberId=>void requestMemberCancellation(memberId)}
               onEdit={(memberId,extrasOnly,draft)=>{setFamilyMemberPlans(draft || familyMemberEditDraft(familyUsers,memberId,membershipPlanConfigs,payments,extrasOnly));setFamilyPurchaseCount(familyUsers.length);setChatFamilyEditingMember(memberId);setChatFamilyExtrasOnly(Boolean(extrasOnly));setChatFamilySummaryReady(false);setChatChoice('family-edit');}}

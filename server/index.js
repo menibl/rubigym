@@ -8,6 +8,7 @@ import { calendarTerm, clubDate, repairCalendarMemberships } from '../shared/mem
 import { recurringPlan, recurringSchedule, recurringReceipt, recurringEvent, familyRecurringSelections } from '../shared/recurring-billing.js';
 import { applyRecurringMembershipEvent, rivhitChargeDate } from '../shared/recurring-membership-events.js';
 import { prepareRecurringIdSync, recurringId } from './recurring-id-sync.js';
+import { cardUpdateEnabled, cardUpdateOptions, updateRecurringCard } from './recurring-card-update.js';
 import { discoverTodayRecurring, publicRecovery } from './bulk-recurring-recovery.js';
 import { discoverApprovedSetup } from './recurring-setup-discovery.js';
 import { continuationSale, unavailableContinuationSale, checkNoActiveContinuation, hasProviderValue, hasContinuationCardEvidence } from './checkout-continuation.js';
@@ -64,6 +65,7 @@ import { preservePaidWorkoutPlan } from '../shared/workout-gym-access.js';
 import { updateExerciseWorkingValues } from '../shared/exercise-working-values.js';
 import { sameProviderPayment } from '../shared/payment-ledger.js';
 import { financeSyncTasks } from './finance-reconciliation.js';
+import {recordRecurringHistoryIssue,clearVerifiedHistoryIssue} from './recurring-history-issue.js';
 import {saveMembershipFreeze,saveMembershipCancellation,previewFreezeBilling} from './membership-freeze.js';
 import {preserveFreezeFields} from '../shared/membership-freeze.js';
 import {membershipFrozenOn} from '../shared/freeze-access.js';
@@ -1081,9 +1083,14 @@ export async function inspectRecurringCheckout(env, checkout) {
   try { history = await rivhitPost('/RecurringSaleHistory', { RecurringSaleId: seriesId }, env); }
   catch { history = null; }
   state = await env.STATE_STORE.getClubState(clubId);
+  if(await recordRecurringHistoryIssue(env.STATE_STORE,clubId,{payload:state.payload,userId:current.userId,seriesId,details,history,appUrl:env.PUBLIC_APP_URL}))state = await env.STATE_STORE.getClubState(clubId);
   const prepared = prepareRecurringIdSync({ payload: state.payload, userId: current.userId, seriesId, details, history, appUrl: env.PUBLIC_APP_URL });
   if (prepared.payments.length) {
     for (const payment of prepared.payments) await persistVerifiedPurchase(env, prepared.order, { ...payment, recoveryDiscountUnknown: prepared.discountUnknown });
+    if(state.payload.users.some(user=>Object.values(user.recurringMemberships || {}).some(c=>c.seriesId===seriesId && c.billingIssue))) {
+      const through=prepared.payments.map(p=>p.historyTimestamp).filter(Boolean).sort().at(-1);
+      await clearVerifiedHistoryIssue(env.STATE_STORE,clubId,seriesId,through);
+    }
   } else {
     await persistVerifiedPurchase(env, prepared.order, { saleId: `setup-${seriesId}`, recurringSaleId: seriesId, recurringChargeNumber: 0, recurringPending: true });
   }
@@ -2862,6 +2869,38 @@ const handleApi = async (request, env, url) => {
       const identity = await getIdentity();
       if (!identity || !['MANAGER', 'COACH'].includes(identity.account.role)) return json({ message: 'שירות ה-AI זמין למאמנים ולמנהלים בלבד.' }, 403, headers);
       return await handleWorkoutAi(request, env, headers, json);
+    }
+    if (url.pathname.startsWith('/api/payments/rivhit/card-update/')) {
+      Object.assign(headers, { 'Cache-Control': 'no-store, no-cache, must-revalidate', 'Pragma': 'no-cache' });
+      const identity = await getIdentity();
+      if (!identity) return json({ message: 'נדרשת כניסה מחדש.' }, 401, headers);
+      if (identity.session.club_id !== clubId) return json({ message: 'יש לבצע את הפעולה במועדון המתאים.' }, 403, headers);
+      const action = url.pathname.split('/').pop();
+      const enabled = cardUpdateEnabled(env);
+      if (request.method === 'GET' && action === 'options') {
+        const state = enabled ? await env.STATE_STORE.getClubState(identity.session.club_id) : null;
+        return json({ enabled, instructions: enabled ? cardUpdateOptions(state?.payload || {}, identity.session.user_id) : [] }, 200, headers);
+      }
+      if (request.method !== 'POST' || !['start', 'complete'].includes(action)) return json({ message: 'פעולה לא מוכרת.' }, 404, headers);
+      if (!enabled) return json({ message: 'עדכון כרטיס עדיין אינו מופעל. יש לפנות למנהל.' }, 503, headers);
+      // Cookie authentication is not sufficient for a financial profile write.
+      if (!origin || ![url.origin, new URL(env.PUBLIC_APP_URL).origin].includes(origin)) return json({ message: 'מקור הבקשה אינו מאושר.' }, 403, headers);
+      const body = await request.json();
+      if (Object.keys(body).some(key => !['seriesId', 'workflowId', 'confirmed'].includes(key))) return json({ message: 'פרטי בקשה לא תקינים.' }, 400, headers);
+      const providerFetch = typeof env.RIVHIT_FETCH === 'function' ? env.RIVHIT_FETCH : fetch;
+      const boundedEnv = { ...env, RIVHIT_FETCH: (target, options) => providerFetch(target, { ...options, signal: AbortSignal.timeout(8000) }) };
+      try {
+        const result = await updateRecurringCard({ store: env.STATE_STORE, env: { ...env, CARD_UPDATE_PROVIDER_ORIGIN: new URL(rivhitBaseUrl(env)).origin },
+          clubId: identity.session.club_id, payerId: identity.session.user_id, seriesId: body.seriesId, workflowId: body.workflowId,
+          action, confirmed: body.confirmed, post: (path, data) => rivhitPost(path, data, boundedEnv) });
+        return json(result, 200, headers);
+      } catch (error) {
+        const code = /^CARD_UPDATE_[A-Z_]+$/.test(error?.message || '') ? error.message : 'CARD_UPDATE_PROVIDER_UNAVAILABLE';
+        console.warn('RIVHIT card update deferred', { code });
+        return json({ code, message: code === 'CARD_UPDATE_TOKEN_NOT_VERIFIED'
+          ? 'הוספת הכרטיס טרם אומתה ברווחית. אפשר להשלים את הזנת הכרטיס בדף הקיים ולבדוק שוב. לא בוצע חיוב.'
+          : 'לא ניתן לאשר כרגע את עדכון הכרטיס. לא נוצרה הוראה נוספת ולא נשלח חיוב חוזר. יש לבדוק מול המנהל לפני ניסיון נוסף.' }, 409, headers);
+      }
     }
     if (request.method === 'POST' && url.pathname === '/api/payments/rivhit/admin/family-credit-recovery') {
       const identity = await getIdentity();
