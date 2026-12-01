@@ -29,7 +29,7 @@ interface FamilyPlanConfiguratorProps {
   payerName: string;
   payerId?: string;
   membershipPlans?: MembershipPlanConfig[];
-  familyMembers?: Array<Pick<User, 'id' | 'name' | 'isMembershipFrozen' | 'membershipFrozenUntil' | 'membershipFreezeRequestedAt'> & Partial<Pick<User, 'age' | 'birthDate'>>>;
+  familyMembers?: Array<Pick<User, 'id' | 'name' | 'isMembershipFrozen' | 'membershipFreezeStartedAt' | 'membershipFreezes' | 'membershipFrozenUntil' | 'membershipFreezeRequestedAt'> & Partial<Pick<User, 'age' | 'birthDate'>>>;
   registrationMemberBirthDates?: string[];
   onRequestFreeze?: (memberId: string) => void;
   registrationMemberNames?: string[];
@@ -118,7 +118,7 @@ export const FamilyPlanConfigurator: React.FC<FamilyPlanConfiguratorProps> = ({ 
             </label>
             {frozen && <p className="mt-2 text-sm">המנוי מוקפא עד {member?.membershipFrozenUntil}. יש לבחור ללא חיוב.</p>}
             {!included && <p className="mt-2 text-sm">לא יחויב ולא יופעל מסלול חדש. זכויות ששולמו והתחייבויות קיימות נשארות ללא שינוי; ללא מנוי תקף לא ניתן להירשם לאימון.</p>}
-            {onRequestFreeze && member && !frozen && <button type="button" disabled={Boolean(member.membershipFreezeRequestedAt)} className="mt-2 rounded-lg border px-3 py-2 text-sm" onClick={() => onRequestFreeze(member.id)}>{member.membershipFreezeRequestedAt ? 'בקשת הקפאה ממתינה לאישור מנהל' : 'בקשת הקפאה לחודש מהמנהל'}</button>}
+            {onRequestFreeze && member && !frozen && <button type="button" className="mt-2 rounded-lg border px-3 py-2 text-sm" onClick={() => onRequestFreeze(member.id)}>בחירת חודש להקפאה — ללא אישור מאמן</button>}
           </div>}
           {included && <label className="text-sm font-bold text-slate-900">מסלול לתשלום — אפשר גם אישי או זוגי בלבד<select value={plan.membershipType} onChange={event => {
             const membershipType = event.target.value as MembershipType;

@@ -1,4 +1,5 @@
 import { clubDate, isCalendarMembership, nextMonthStart } from './membership-calendar.js';
+import {membershipFrozenOn} from './freeze-access.js';
 
 const workoutTypes = ['WORKOUT_PLAN', 'WORKOUT_COACHING'];
 const nutritionTypes = ['NUTRITION_PLAN', 'NUTRITION_COACHING'];
@@ -35,7 +36,7 @@ export function homeMembershipSummary(user, payments = [], now = new Date()) {
       else if (Number.isInteger(payment.billingTermMonths) && payment.billingTermMonths > 0 && payment.billingTermMonths <= 120) expiry = addMonths(date, payment.billingTermMonths);
     }
     const expired = expiry && (exclusive ? expiry <= today : expiry < today);
-    const frozen = user.isMembershipFrozen && (!user.membershipFrozenUntil || user.membershipFrozenUntil >= today);
+    const frozen = membershipFrozenOn(user,today);
     const cancelled = user.cancellationEffectiveDate && user.cancellationEffectiveDate <= today;
     let status = payment?.status === 'PAID' ? 'שולם' : payment?.status === 'REFUNDED' ? 'הוחזר' : payment?.status === 'PENDING' ? 'ממתין לתשלום'
       : user.offlinePaymentApproved ? 'מאושר ידנית' : user.registrationPaymentPending || user.familyPaymentPending || user.membershipStatus === 'DEBT' ? 'ממתין לתשלום'

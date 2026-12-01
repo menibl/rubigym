@@ -1,6 +1,6 @@
 import { invoiceCustomerName } from '../shared/person-name.js';
 import { recurringId } from './recurring-id-sync.js';
-import { createHash } from 'node:crypto';
+import { recurringBillingProof, authorizedCardProof } from './recurring-card-proof.js';
 
 const phone = value => String(value || '').replace(/\D/g, '').replace(/^00972/, '0').replace(/^972/, '0');
 const sameName = (a, b) => String(a || '').trim().replace(/\s+/g, ' ') === String(b || '').trim().replace(/\s+/g, ' ');
@@ -87,7 +87,7 @@ export function startRecurringCustomerNameSync(store, env, post) {
 
 // This worker can ONLY read an existing series and update its two name fields.
 // No payment/creation/token/amount/cancellation operation is accepted here.
-export async function syncRecurringCustomerName(store, clubId, seriesId, post, now = new Date()) {
+export async function syncRecurringCustomerName(store, clubId, seriesId, post, now = new Date(), signingSecret) {
   let target;
   try {
     const state = await store.getClubState(clubId);
@@ -95,12 +95,9 @@ export async function syncRecurringCustomerName(store, clubId, seriesId, post, n
     let details = readRecurringCustomerDetails(await post('/RecurringSaleDetails', { RecurringSaleId: seriesId }));
     if (phone(details.PhoneNumber) !== target.ownerPhone) throw new Error('NAME_SYNC_OWNER_REVIEW');
     if (!details.IsActive) throw new Error('NAME_SYNC_INACTIVE');
-    const billingProof = value => createHash('sha256').update(JSON.stringify([
-      'Amount', 'Currency', 'Discount', 'AutoCharge', 'IsActive', 'RecurringCycle', 'RecurringDay',
-      'RecurringStep', 'RecurringSaleCount', 'RecurringOffset', 'StartDate', 'EndDate', 'Token'
-    ].map(key => [key, value[key] ?? null]))).digest('hex');
+    const billingProof = recurringBillingProof;
     const beforeProof = billingProof(details);
-    if (target.providerProof && target.providerProof !== beforeProof) throw new Error('NAME_SYNC_BILLING_CHANGED_REVIEW');
+    if (!await authorizedCardProof(store, signingSecret, clubId, seriesId, target, beforeProof)) throw new Error('NAME_SYNC_BILLING_CHANGED_REVIEW');
     if (!sameName(details.CustomerFirstName, target.customer.firstName) || !sameName(details.CustomerLastName, target.customer.lastName)) {
       const previouslyVerified = lastSync(state.payload, seriesId)?.name;
       const providerName = `${details.CustomerFirstName} ${details.CustomerLastName}`;
@@ -156,7 +153,7 @@ export async function reconcileRecurringCustomerNames(store, env, post, now = ne
         const fresh = await store.getClubState(club.club_id);
         const prior = lastSync(fresh.payload, id);
         if (prior?.status === 'SYNCED' && prior.name === desiredName && prior.nextAttemptAt > now.toISOString()) return;
-        await syncRecurringCustomerName(store, club.club_id, id, (path, data) => post(path, data, env), now);
+        await syncRecurringCustomerName(store, club.club_id, id, (path, data) => post(path, data, env), now, env.PAYMENT_SIGNING_SECRET);
       });
     }
   }

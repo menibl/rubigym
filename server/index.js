@@ -8,6 +8,7 @@ import { calendarTerm, clubDate, repairCalendarMemberships } from '../shared/mem
 import { recurringPlan, recurringSchedule, recurringReceipt, recurringEvent, familyRecurringSelections } from '../shared/recurring-billing.js';
 import { applyRecurringMembershipEvent, rivhitChargeDate } from '../shared/recurring-membership-events.js';
 import { prepareRecurringIdSync, recurringId } from './recurring-id-sync.js';
+import { cardUpdateEnabled, cardUpdateOptions, updateRecurringCard } from './recurring-card-update.js';
 import { discoverTodayRecurring, publicRecovery } from './bulk-recurring-recovery.js';
 import { discoverApprovedSetup } from './recurring-setup-discovery.js';
 import { continuationSale, unavailableContinuationSale, checkNoActiveContinuation, hasProviderValue, hasContinuationCardEvidence } from './checkout-continuation.js';
@@ -64,6 +65,10 @@ import { preservePaidWorkoutPlan } from '../shared/workout-gym-access.js';
 import { updateExerciseWorkingValues } from '../shared/exercise-working-values.js';
 import { sameProviderPayment } from '../shared/payment-ledger.js';
 import { financeSyncTasks } from './finance-reconciliation.js';
+import {recordRecurringHistoryIssue,clearVerifiedHistoryIssue} from './recurring-history-issue.js';
+import {saveMembershipFreeze,saveMembershipCancellation,previewFreezeBilling} from './membership-freeze.js';
+import {preserveFreezeFields} from '../shared/membership-freeze.js';
+import {membershipFrozenOn} from '../shared/freeze-access.js';
 
 const RIVHIT_TEST_BASE_URL = 'https://testicredit.rivhit.co.il/API/PaymentPageRequest.svc';
 const RIVHIT_PRODUCTION_BASE_URL = 'https://icredit.rivhit.co.il/API/PaymentPageRequest.svc';
@@ -807,7 +812,7 @@ const membershipTermFor = (type, order = {}) => {
   };
 };
 
-const applyVerifiedPurchaseToUsers = (users, userId, order, amount, catalog = []) => {
+export const applyVerifiedPurchaseToUsers = (users, userId, order, amount, catalog = []) => {
   if (order.gp) {
     if (order.gp.length < 2 || order.gp.length > 30 || new Set(order.gp.map(line => `${line.memberId}:${line.membershipType}`)).size !== order.gp.length
       || order.gp.some(line => !(line.amount > 0) || !users.some(user => user.id === line.memberId))
@@ -867,13 +872,12 @@ const applyVerifiedPurchaseToUsers = (users, userId, order, amount, catalog = []
         nutritionPlanPaid: nutritionTypes.includes(order.m) ? true : candidate.nutritionPlanPaid,
         requestedWorkoutPlan: workoutTypes.includes(order.m) ? true : candidate.requestedWorkoutPlan,
         ...membershipTermFor(termType, order),
-        isMembershipFrozen: false,
-        membershipFreezeStartedAt: undefined,
-        membershipFreezeUsedAt: undefined,
-        membershipFrozenUntil: undefined,
+        // A late receipt/new purchase must not cancel a timed freeze or reset
+        // its rolling-year usage. Existing date-based guards end it naturally.
         isCancelledEarly: false,
         cancellationRequestedAt: undefined,
         cancellationEffectiveDate: undefined,
+        ...(candidate.membershipCancellationRequestId ? {isCancelledEarly:candidate.isCancelledEarly,cancellationRequestedAt:candidate.cancellationRequestedAt,cancellationEffectiveDate:candidate.cancellationEffectiveDate}:{}),
         offlinePaymentApproved: false,
         familyMembersCount: order.f || candidate.familyMembersCount,
         ...familyPurchaseIdentity(candidate, order),
@@ -1079,9 +1083,14 @@ export async function inspectRecurringCheckout(env, checkout) {
   try { history = await rivhitPost('/RecurringSaleHistory', { RecurringSaleId: seriesId }, env); }
   catch { history = null; }
   state = await env.STATE_STORE.getClubState(clubId);
+  if(await recordRecurringHistoryIssue(env.STATE_STORE,clubId,{payload:state.payload,userId:current.userId,seriesId,details,history,appUrl:env.PUBLIC_APP_URL}))state = await env.STATE_STORE.getClubState(clubId);
   const prepared = prepareRecurringIdSync({ payload: state.payload, userId: current.userId, seriesId, details, history, appUrl: env.PUBLIC_APP_URL });
   if (prepared.payments.length) {
     for (const payment of prepared.payments) await persistVerifiedPurchase(env, prepared.order, { ...payment, recoveryDiscountUnknown: prepared.discountUnknown });
+    if(state.payload.users.some(user=>Object.values(user.recurringMemberships || {}).some(c=>c.seriesId===seriesId && c.billingIssue))) {
+      const through=prepared.payments.map(p=>p.historyTimestamp).filter(Boolean).sort().at(-1);
+      await clearVerifiedHistoryIssue(env.STATE_STORE,clubId,seriesId,through);
+    }
   } else {
     await persistVerifiedPurchase(env, prepared.order, { saleId: `setup-${seriesId}`, recurringSaleId: seriesId, recurringChargeNumber: 0, recurringPending: true });
   }
@@ -1276,7 +1285,7 @@ const handleFamilySplit = async (request, env, action) => {
   for (const child of line.groupLines || [line]) {
     const member = state.payload.users.find(user => user.id === child.memberId);
     if (!payer || !member || (member.id !== payerId && (member.familyPayerId !== payerId || !payer.isFamilyPayer || member.familyId !== payer.familyId))) return json({ message: 'בן המשפחה אינו משויך למשלם.' }, 403, corsHeaders(request, env));
-    if (member.isMembershipFrozen && (!member.membershipFrozenUntil || member.membershipFrozenUntil >= today)) return json({ message: 'המנוי מוקפא. לא נפתח חיוב.' }, 409, corsHeaders(request, env));
+    if (membershipFrozenOn(member,today)) return json({ message: 'המנוי מוקפא. לא נפתח חיוב.' }, 409, corsHeaders(request, env));
     // Check every beneficiary, not just the group's lead. A new receipt or
     // another pending series must not be rolled into a duplicate family charge.
     const refreshed = familySplitLines([{ memberId: child.memberId, memberName: child.memberName, membershipType: child.membershipType, participation: 'INCLUDED' }],
@@ -2285,7 +2294,7 @@ const handleApi = async (request, env, url) => {
         }
       }
       const previousRegistration = state.payload.users?.find(candidate => candidate.id === user.id);
-      let safeUser = stripCredentials(pendingMedicalReview({ ...user, recurringMemberships: undefined, registrationIncomplete: false,
+      let safeUser = stripCredentials(pendingMedicalReview({ ...preserveFreezeFields(previousRegistration,user), recurringMemberships: undefined, registrationIncomplete: false,
         registrationVerifiedAt: previousRegistration?.registrationVerifiedAt,
         registrationCompletedAt: previousRegistration?.registrationCompletedAt || new Date().toISOString() }));
       let registrationPayment = body.payment;
@@ -2311,7 +2320,7 @@ const handleApi = async (request, env, url) => {
       if (!registrationPayment) safeUser = unpaidRegistration(safeUser);
       else safeUser = { ...safeUser, ...calendarTerm(safeUser.membershipType) };
       const safeFamilyUsers = familyUsers.map(candidate => {
-        const registered = pendingMedicalReview({ ...stripCredentials(candidate), recurringMemberships: undefined,
+        const registered = pendingMedicalReview({ ...preserveFreezeFields(undefined,stripCredentials(candidate)), recurringMemberships: undefined,
           registrationCompletedAt: new Date().toISOString(), registrationVerifiedAt: undefined });
         return registrationPayment ? { ...registered, ...calendarTerm(candidate.membershipType) } : unpaidRegistration(registered);
       });
@@ -2370,7 +2379,7 @@ const handleApi = async (request, env, url) => {
       const familyId = payer.familyId || `fam-${payer.id}`;
       const familyName = payer.familyName || String(candidate.familyName || `משפחת ${payer.name}`).slice(0, 100);
       const safeUser = pendingMedicalReview({
-        ...stripCredentials(candidate),
+        ...preserveFreezeFields(undefined,stripCredentials(candidate)),
         registrationCompletedAt: new Date().toISOString(), registrationVerifiedAt: undefined,
         recurringMemberships: undefined,
         familyId, familyName, familyPayerId: payer.id, isFamilyPayer: false,
@@ -2762,6 +2771,30 @@ const handleApi = async (request, env, url) => {
       try { return json(await env.STATE_STORE.renameTraineeUsername(clubId, body.userId, body.username), 200, headers); }
       catch (error) { return json({ message: error.code === '23505' ? 'שם המשתמש כבר תפוס.' : 'לא ניתן לשנות את שם המשתמש. ודאו שהשם אינו תפוס ושהמתאמן קיים.' }, 409, headers); }
     }
+    if (url.pathname === '/api/membership/freeze' && request.method === 'POST') {
+      const identity=await getIdentity();
+      if(!identity)return json({message:'Unauthorized'},401,headers);
+      const body=await request.json();
+      try {
+        return json(await saveMembershipFreeze(env.STATE_STORE,identity.session.club_id,identity.account.user_id,identity.account.role,body.memberId,body.requestId,new Date(),body.month),200,headers);
+      }catch(error){if(!error.status)throw error;return json({message:error.message},error.status,headers);}
+    }
+    if (url.pathname === '/api/membership/cancel' && request.method === 'POST') {
+      const identity=await getIdentity();
+      if(!identity)return json({message:'Unauthorized'},401,headers);
+      const body=await request.json();
+      try {return json(await saveMembershipCancellation(env.STATE_STORE,identity.session.club_id,identity.account.user_id,identity.account.role,body.memberId,body.requestId),200,headers);}
+      catch(error){if(!error.status)throw error;return json({message:error.message},error.status,headers);}
+    }
+    if (url.pathname === '/api/membership/freeze/billing-preview' && request.method === 'POST') {
+      const identity=await getIdentity();
+      if(!identity || identity.account.role!=='MANAGER')return json({message:'הבדיקה זמינה למנהל בלבד.'},403,headers);
+      requirePaymentEnv(env);
+      const body=await request.json();
+      const state=await env.STATE_STORE.getClubState(identity.session.club_id);
+      try {return json(await previewFreezeBilling(state?.payload?.users?.find(u=>u.id===body.memberId),body.freezeId,(path,data)=>rivhitPost(path,data,env)),200,headers);}
+      catch(error){if(!error.status)throw error;return json({message:error.message},error.status,headers);}
+    }
     if (url.pathname === '/api/state' && request.method === 'GET') {
       if (!env.STATE_STORE) return json({ message: 'Database is not configured' }, 503, headers);
       const identity = await getIdentity();
@@ -2836,6 +2869,38 @@ const handleApi = async (request, env, url) => {
       const identity = await getIdentity();
       if (!identity || !['MANAGER', 'COACH'].includes(identity.account.role)) return json({ message: 'שירות ה-AI זמין למאמנים ולמנהלים בלבד.' }, 403, headers);
       return await handleWorkoutAi(request, env, headers, json);
+    }
+    if (url.pathname.startsWith('/api/payments/rivhit/card-update/')) {
+      Object.assign(headers, { 'Cache-Control': 'no-store, no-cache, must-revalidate', 'Pragma': 'no-cache' });
+      const identity = await getIdentity();
+      if (!identity) return json({ message: 'נדרשת כניסה מחדש.' }, 401, headers);
+      if (identity.session.club_id !== clubId) return json({ message: 'יש לבצע את הפעולה במועדון המתאים.' }, 403, headers);
+      const action = url.pathname.split('/').pop();
+      const enabled = cardUpdateEnabled(env);
+      if (request.method === 'GET' && action === 'options') {
+        const state = enabled ? await env.STATE_STORE.getClubState(identity.session.club_id) : null;
+        return json({ enabled, instructions: enabled ? cardUpdateOptions(state?.payload || {}, identity.session.user_id) : [] }, 200, headers);
+      }
+      if (request.method !== 'POST' || !['start', 'complete'].includes(action)) return json({ message: 'פעולה לא מוכרת.' }, 404, headers);
+      if (!enabled) return json({ message: 'עדכון כרטיס עדיין אינו מופעל. יש לפנות למנהל.' }, 503, headers);
+      // Cookie authentication is not sufficient for a financial profile write.
+      if (!origin || ![url.origin, new URL(env.PUBLIC_APP_URL).origin].includes(origin)) return json({ message: 'מקור הבקשה אינו מאושר.' }, 403, headers);
+      const body = await request.json();
+      if (Object.keys(body).some(key => !['seriesId', 'workflowId', 'confirmed'].includes(key))) return json({ message: 'פרטי בקשה לא תקינים.' }, 400, headers);
+      const providerFetch = typeof env.RIVHIT_FETCH === 'function' ? env.RIVHIT_FETCH : fetch;
+      const boundedEnv = { ...env, RIVHIT_FETCH: (target, options) => providerFetch(target, { ...options, signal: AbortSignal.timeout(8000) }) };
+      try {
+        const result = await updateRecurringCard({ store: env.STATE_STORE, env: { ...env, CARD_UPDATE_PROVIDER_ORIGIN: new URL(rivhitBaseUrl(env)).origin },
+          clubId: identity.session.club_id, payerId: identity.session.user_id, seriesId: body.seriesId, workflowId: body.workflowId,
+          action, confirmed: body.confirmed, post: (path, data) => rivhitPost(path, data, boundedEnv) });
+        return json(result, 200, headers);
+      } catch (error) {
+        const code = /^CARD_UPDATE_[A-Z_]+$/.test(error?.message || '') ? error.message : 'CARD_UPDATE_PROVIDER_UNAVAILABLE';
+        console.warn('RIVHIT card update deferred', { code });
+        return json({ code, message: code === 'CARD_UPDATE_TOKEN_NOT_VERIFIED'
+          ? 'הוספת הכרטיס טרם אומתה ברווחית. אפשר להשלים את הזנת הכרטיס בדף הקיים ולבדוק שוב. לא בוצע חיוב.'
+          : 'לא ניתן לאשר כרגע את עדכון הכרטיס. לא נוצרה הוראה נוספת ולא נשלח חיוב חוזר. יש לבדוק מול המנהל לפני ניסיון נוסף.' }, 409, headers);
+      }
     }
     if (request.method === 'POST' && url.pathname === '/api/payments/rivhit/admin/family-credit-recovery') {
       const identity = await getIdentity();

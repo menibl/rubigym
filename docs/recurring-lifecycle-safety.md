@@ -17,6 +17,8 @@ Provider contract: [RecurringSaleUpdateCustomer](https://rivhit-api.readme.io/re
 
 ## Part 2: cancellation and freeze (not implemented or enabled in this change)
 
+Update 2026-12-01: automatic **access freezing**, separate financial-review journal and a read-only provider instruction preview are implemented in [automatic-freeze-and-billing.md](automatic-freeze-and-billing.md). Financial adjustments described below remain disabled; the new UI must never represent them as completed.
+
 The requested freeze policy is one deferred payment plus one extra coverage month, retaining each member's original payment count. Family members who did not freeze must retain their own dates and total charges. Annual cancellation retains the notice period; an app request must not cancel the entire family series.
 
 The current application verifier assumes constant signed series amounts and 12 monthly charges. Changing a family amount without a versioned, member-scoped billing journal would make real receipts fail verification or attribute incorrect amounts. This verifier must not be relaxed to accept arbitrary mismatches.

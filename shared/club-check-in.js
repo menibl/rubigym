@@ -1,4 +1,5 @@
 import { clubDate, membershipExpired } from './membership-calendar.js';
+import {membershipFrozenOn} from './freeze-access.js';
 import { changePersonalBooking, personalStart } from './personal-booking.js';
 import { hasIncludedOpenGymAccess } from './open-gym-access.js';
 import { paymentPending } from './registration-status.js';
@@ -19,7 +20,7 @@ export const validateArrivalUser = (payload, id, now) => {
   const payer = payload.users.find(u => u.id === user.familyPayerId);
   if (user.registrationIncomplete || paymentPending(user)) fail('יש להשלים רישום ותשלום לפני הכניסה.');
   if (!(user.membershipStatus === 'ACTIVE' || user.offlinePaymentApproved || payer?.membershipStatus === 'ACTIVE') || membershipExpired(user.membershipExpiry ? user : payer, today)) fail('יש להסדיר מנוי בתוקף לפני הכניסה.');
-  if (user.isMembershipFrozen && (!user.membershipFrozenUntil || user.membershipFrozenUntil >= today)) fail('המנוי מוקפא.');
+  if (membershipFrozenOn(user,today)) fail('המנוי מוקפא.');
   if (user.cancellationEffectiveDate && user.cancellationEffectiveDate <= today) fail('המנוי בוטל.');
   const signed = Date.parse(user.healthDeclarationDate || '');
   const expires = new Date(signed); expires.setUTCFullYear(expires.getUTCFullYear() + 1);

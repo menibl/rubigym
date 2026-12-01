@@ -360,6 +360,7 @@ export interface User {
     seriesId: string; orderId: string; status: 'PENDING_FIRST_CHARGE' | 'ACTIVE' | 'PAYMENT_FAILED';
     endsAt: string; amount: number; discountCode?: string | null; paidUntil?: string;
     approvedAt?: string; updatedAt?: string; lastPaidCharge?: number; lastFailedCharge?: number; lastFailureCode?: string; cancelledAt?: string;
+    billingIssue?: {id:string;status:'REJECTED_ATTEMPT';code:string;attemptedAt:string;seriesAmount:number};
     recoveredBy?: string; recoveredAt?: string; recoveryDiscountUnknown?: boolean;
     customerNameSync?: { status: 'SYNCED' | 'PENDING' | 'RETRY' | 'REVIEW_REQUIRED'; code?: string; checkedAt: string; nextAttemptAt: string; name?: string };
       groupAmount?: number; groupSize?: number; familyPayerId?: string;
@@ -391,6 +392,11 @@ export interface User {
   familyBillingMode?: FamilyBillingMode;
   familyMemberPlans?: FamilyMemberPlanSelection[];
   membershipFreezeRequestedAt?: string;
+  membershipFreezes?: {
+    id:string;requestId:string;startedAt:string;endsAtExclusive:string;createdAt:string;actorId:string;
+    billingStatus:string;coverageExtensionMonths:number;fullMonthCreditEligible?:boolean;billingReason:string;
+    plans:{membershipType:string;seriesId:string;orderId:string;monthlyAmount:number;combinedAmount:number;shared:boolean;paidUntil?:string;creditStatus:string}[];
+  }[];
   membershipFreezeDecisionAt?: string;
   familyCombinedAmount?: number;
 
@@ -415,6 +421,7 @@ export interface User {
   isCancelledEarly?: boolean; // Annual subscription cancelled early
   cancellationPenaltyPaid?: boolean; // 500 ILS penalty fee paid for early cancellation
   cancellationRequestedAt?: string;
+  membershipCancellationRequestId?: string;
   cancellationEffectiveDate?: string;
 
   // Custom metadata

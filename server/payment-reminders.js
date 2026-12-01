@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import {membershipFrozenOn} from '../shared/freeze-access.js';
 import { clubDate } from '../shared/membership-calendar.js';
 import { paymentReminderEligible, paymentReminderWindow, shiftReminderDate } from '../shared/payment-reminder-policy.js';
 import { normalizeIsraeliMobile, sendPulseemSms } from './sms-auth.js';
@@ -16,7 +17,7 @@ export function paymentReminderRecipients(payload, date) {
     if (!paymentReminderEligible(user, date)) continue;
     const payer = user.familyPayerId && users.find(candidate => candidate.id === user.familyPayerId && candidate.familyId && candidate.familyId === user.familyId);
     const recipient = payer || user;
-    if (recipient.paymentReminderExempt || (recipient.isMembershipFrozen && (!recipient.membershipFrozenUntil || recipient.membershipFrozenUntil >= date))) continue;
+    if (recipient.paymentReminderExempt || membershipFrozenOn(recipient,date)) continue;
     const participation = payer?.familyMemberPlans?.find(member => member.memberId === user.id)?.participation;
     if (participation && participation !== 'INCLUDED') continue;
     const entry = result.get(recipient.id) || { recipient, members: [], smsDue: false };

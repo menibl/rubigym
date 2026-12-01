@@ -1,6 +1,7 @@
 import { Gender, MembershipStatus, Payment, User, UserRole } from '../types';
 import { isPagesDemoMode } from './appMode';
 import {getPublicLandingConfig,type PublicLandingConfig} from './publicLanding';
+import {freezeMember,requestMembershipCancellation} from '../../shared/membership-freeze.js';
 import { createDemoPayload } from './demoData';
 import { deleteClubUser, removeDeletedUserData } from '../../shared/user-deletion.js';
 import { changePersonalBooking } from '../../shared/personal-booking.js';
@@ -488,6 +489,29 @@ export const sendPushTest = async (subscription: PushSubscription) => {
 };
 
 export const getClubState = async () => isPagesDemoMode() ? readDemoState() : request<ClubStateEnvelope>('/api/state');
+
+export async function freezeMembership(memberId:string,requestId:string,month?:string) {
+  if(isPagesDemoMode()) {
+    const state=readDemoState();
+    const {user}=await getServerSession();
+    const result=freezeMember(state.payload,user.id,user.role,memberId,requestId,new Date(),month);
+    await saveClubState(result.payload,state.revision);
+    return {freeze:result.freeze};
+  }
+  return request<{freeze:NonNullable<User['membershipFreezes']>[number]}>('/api/membership/freeze',{method:'POST',body:JSON.stringify({memberId,requestId,month})});
+}
+export async function previewMembershipFreezeBilling(memberId:string,freezeId:string) {
+  if(isPagesDemoMode())return {message:'סביבת הדגמה — לא נשלחת בקשה לרווחית.'};
+  return request<{message:string;plans?:{membershipType:string;providerInstructionVerified:boolean;proposedReduction:number;proposedCombinedAmount:number}[]}>('/api/membership/freeze/billing-preview',{method:'POST',body:JSON.stringify({memberId,freezeId})});
+}
+export async function cancelMembership(memberId:string,requestId:string) {
+  if(isPagesDemoMode()) {
+    const state=readDemoState(),{user}=await getServerSession();
+    const result=requestMembershipCancellation(state.payload,user.id,user.role,memberId,requestId);
+    await saveClubState(result.payload,state.revision);return {effectiveDate:result.effectiveDate};
+  }
+  return request<{effectiveDate:string}>('/api/membership/cancel',{method:'POST',body:JSON.stringify({memberId,requestId})});
+}
 
 // Only background polling uses this lightweight path. Initial hydration,
 // post-action refreshes and conflict recovery always fetch a full snapshot.

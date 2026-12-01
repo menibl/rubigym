@@ -1,4 +1,5 @@
 import { clubDate } from './membership-calendar.js';
+import {membershipFrozenOn} from './freeze-access.js';
 import { recurringAccessUntil } from './recurring-access.js';
 
 export const validReminderDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
@@ -21,7 +22,7 @@ export function paymentReminderEligible(user, today = clubDate()) {
   // failure sends its own notification; never invite a duplicate checkout on delay.
   if (recurringAccessUntil(user, today)) return false;
   if (user?.role !== 'TRAINEE' || user.registrationIncomplete || user.paymentReminderExempt
-    || (user.isMembershipFrozen && (!user.membershipFrozenUntil || user.membershipFrozenUntil >= today))
+    || membershipFrozenOn(user,today)
     || (user.cancellationEffectiveDate && user.cancellationEffectiveDate <= today)) return false;
   return Boolean(paymentReminderWindow(user, today)?.active);
 }
