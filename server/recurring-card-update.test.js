@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cardUpdateEnabled, cardUpdateOptions, assertCardUpdateOperation, updateRecurringCard } from './recurring-card-update.js';
+import { cardUpdateEnabled, cardUpdateOptions, cardUpdateRequiresRetryConsent, assertCardUpdateOperation, updateRecurringCard } from './recurring-card-update.js';
 import { readRecurringContinuation } from './recurring-checkout.js';
 import { authorizedCardProof, cardWorkflowKey, recurringBillingProof } from './recurring-card-proof.js';
 import { syncRecurringCustomerName } from './recurring-customer-sync.js';
@@ -212,4 +212,61 @@ test('HTTP route requires session, payer, correct club/origin, explicit consent 
   const completed = await request('complete', {seriesId, workflowId: result.workflowId});
   assert.equal(completed.status, 200); assert.equal((await completed.json()).stage, 'CONFIRMED');
   assert.equal(f.payload.users[0].recurringMemberships.OPEN_GYM.status, 'PAYMENT_FAILED');
+});
+
+test('unconfirmed provider retry behavior enables only exact pilot payers and requires distinct true consent before any provider call', async () => {
+  const f = fixture(true);
+  f.env.RIVHIT_CARD_UPDATE_NO_RETRY_CONFIRMED = 'false';
+  f.env.RIVHIT_CARD_UPDATE_PILOT_PAYER_IDS = ' other, payer ';
+  const configured = {...f.env, STATE_STORE: f.store};
+  assert.equal(cardUpdateRequiresRetryConsent(f.env), true);
+  assert.equal(cardUpdateEnabled(configured), false);
+  assert.equal(cardUpdateEnabled(configured, 'payer'), true);
+  assert.equal(cardUpdateEnabled(configured, 'child'), false);
+  assert.equal(cardUpdateEnabled({...configured, RIVHIT_CARD_UPDATE_PILOT_PAYER_IDS: '*'}, 'payer'), false);
+  for (const value of [undefined, false, 'true', 1]) await assert.rejects(f.run({action: 'start', confirmed: true, acceptProviderRetryRisk: value}), /RETRY_CONSENT_REQUIRED/);
+  assert.equal(f.calls.length, 0);
+  const before = structuredClone(f.payload);
+  const started = await f.run({action: 'start', confirmed: true, acceptProviderRetryRisk: true});
+  const key = cardWorkflowKey(seriesId, 'payer');
+  const journal = await readRecurringContinuation(f.store, f.env.PAYMENT_SIGNING_SECRET, 'club', key, 'payer');
+  assert.deepEqual(journal.providerRetryConsent, {version: 1, payerId: 'payer', acceptedAt: now.toISOString()});
+  assert.equal((await f.run({action: 'complete', workflowId: started.workflowId})).stage, 'CONFIRMED');
+  assert.deepEqual(f.payload, before);
+  assert.equal(f.calls.filter(item => item.path === '/RecurringSaleUpdateToken').length, 1);
+  assert.ok(f.calls.every(item => !/Charge|CreateSale/.test(item.path)));
+});
+
+test('pilot revocation stops completion; an old unconsented page cannot be silently used under pilot mode', async () => {
+  const f = fixture();
+  const started = await f.run({action: 'start', confirmed: true});
+  f.env.RIVHIT_CARD_UPDATE_NO_RETRY_CONFIRMED = 'false';
+  await assert.rejects(f.run({action: 'complete', workflowId: started.workflowId}), /NOT_CONFIGURED/);
+  f.env.RIVHIT_CARD_UPDATE_PILOT_PAYER_IDS = 'payer';
+  await assert.rejects(f.run({action: 'complete', workflowId: started.workflowId}), /RETRY_CONSENT_REQUIRED/);
+  assert.equal(f.calls.some(item => item.path === '/SaleDetails' || item.path === '/RecurringSaleUpdateToken'), false);
+  const resumed = await f.run({action: 'start', confirmed: true, acceptProviderRetryRisk: true});
+  assert.equal(resumed.workflowId, started.workflowId);
+  await f.run({action: 'complete', workflowId: resumed.workflowId});
+  assert.equal(f.calls.filter(item => item.path === '/GetUrl').length, 1);
+});
+
+test('HTTP pilot eligibility comes from authenticated payer, never request body; retry consent is exposed and enforced', async () => {
+  const f = fixture(); let actor = 'payer';
+  f.store.getSession = async () => ({user_id: actor, club_id: 'baly-wellness'});
+  f.store.getAccount = async () => ({user_id: actor, role: 'TRAINEE'});
+  const env = {...f.env, STATE_STORE: f.store, RIVHIT_ENVIRONMENT: 'test', RIVHIT_CARD_UPDATE_NO_RETRY_CONFIRMED: 'false',
+    RIVHIT_CARD_UPDATE_PILOT_PAYER_IDS: 'payer', RIVHIT_FETCH: async () => {throw new Error('No provider request expected');}};
+  const request = (action, body) => worker.fetch(new Request(`https://club.invalid/api/payments/rivhit/card-update/${action}`, {
+    method: action === 'options' ? 'GET' : 'POST', headers: {Cookie: 'baly_session=fixture', Origin: 'https://club.invalid'},
+    ...(action === 'options' ? {} : {body: JSON.stringify(body)})
+  }), env);
+  const options = await (await request('options')).json();
+  assert.equal(options.enabled, true); assert.equal(options.requiresRetryConsent, true);
+  const denied = await request('start', {seriesId, confirmed: true});
+  assert.equal(denied.status, 409); assert.equal((await denied.json()).code, 'CARD_UPDATE_RETRY_CONSENT_REQUIRED');
+  actor = 'other';
+  assert.deepEqual(await (await request('options')).json(), {enabled: false, instructions: []});
+  assert.equal((await request('start', {seriesId, confirmed: true, acceptProviderRetryRisk: true})).status, 503);
+  assert.equal(f.calls.length, 0);
 });

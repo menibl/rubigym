@@ -8,7 +8,10 @@ const fail = code => { throw new Error(`CARD_UPDATE_${code}`); };
 const phone = value => String(value || '').replace(/\D/g, '').replace(/^00972/, '0').replace(/^972/, '0');
 const zero = value => value !== null && value !== '' && typeof value !== 'boolean' && Number(value) === 0;
 const uuid = value => Boolean(recurringId(value) && value !== '00000000-0000-0000-0000-000000000000');
-export const cardUpdateEnabled = env => env.RIVHIT_ENABLE_CARD_UPDATE === 'true' && env.RIVHIT_CARD_UPDATE_NO_RETRY_CONFIRMED === 'true' && Boolean(env.RIVHIT_CARD_UPDATE_GROUP_PRIVATE_TOKEN
+const pilotPayers = env => String(env.RIVHIT_CARD_UPDATE_PILOT_PAYER_IDS || '').split(',').map(value => value.trim()).filter(Boolean);
+export const cardUpdateRequiresRetryConsent = env => env.RIVHIT_CARD_UPDATE_NO_RETRY_CONFIRMED !== 'true';
+export const cardUpdateEnabled = (env, payerId) => env.RIVHIT_ENABLE_CARD_UPDATE === 'true'
+  && (!cardUpdateRequiresRetryConsent(env) || (typeof payerId === 'string' && pilotPayers(env).includes(payerId))) && Boolean(env.RIVHIT_CARD_UPDATE_GROUP_PRIVATE_TOKEN
   && env.PAYMENT_SIGNING_SECRET && env.PUBLIC_APP_URL && env.STATE_STORE?.withRecurringSeriesLock
   && env.STATE_STORE?.getRecurringContinuation && env.STATE_STORE?.saveRecurringContinuation);
 
@@ -59,9 +62,11 @@ export function assertCardUpdateOperation(path, body) {
   if (path === '/RecurringSaleUpdateToken' && (!uuid(body.RecurringSaleId) || !uuid(body.Token))) fail('OPERATION_NOT_ALLOWED');
 }
 
-export async function updateRecurringCard({ store, env, clubId, payerId, seriesId, action, workflowId, confirmed, post, now = new Date() }) {
-  if (!cardUpdateEnabled({ ...env, STATE_STORE: store })) fail('NOT_CONFIGURED');
+export async function updateRecurringCard({ store, env, clubId, payerId, seriesId, action, workflowId, confirmed, acceptProviderRetryRisk, post, now = new Date() }) {
+  if (!cardUpdateEnabled({ ...env, STATE_STORE: store }, payerId)) fail('NOT_CONFIGURED');
   if (!['start', 'complete'].includes(action)) fail('INVALID_ACTION');
+  const requiresRetryConsent = cardUpdateRequiresRetryConsent(env);
+  if (action === 'start' && requiresRetryConsent && acceptProviderRetryRisk !== true) fail('RETRY_CONSENT_REQUIRED');
   let response;
   const locked = await store.withRecurringSeriesLock(clubId, seriesId, async () => {
     const load = async () => context((await store.getClubState(clubId))?.payload || {}, seriesId, payerId);
@@ -89,6 +94,7 @@ export async function updateRecurringCard({ store, env, clubId, payerId, seriesI
       if (journal && journal.stage !== 'CONFIRMED') {
         if (journal.fingerprint !== current.fingerprint) fail('PROFILE_CHANGED');
         if (now.getTime() > Date.parse(journal.expiresAt)) fail('EXPIRED_REVIEW');
+        if (requiresRetryConsent && !journal.providerRetryConsent) await save({ providerRetryConsent: {version: 1, payerId, acceptedAt: now.toISOString()} });
         response = publicResult(); return;
       }
       const before = await details(); validate(before);
@@ -96,6 +102,7 @@ export async function updateRecurringCard({ store, env, clubId, payerId, seriesI
       if (!await authorizedCardProof(store, secret, clubId, seriesId, current.target, proof)) fail('BILLING_CHANGED_REVIEW');
       const priorRoot = journal?.fullProof === proof ? journal.rootProof : proof;
       journal = { id: randomUUID(), nonce: `card:${randomUUID()}`, payerId, seriesId, stage: 'PAGE_REQUEST_SENT',
+        ...(requiresRetryConsent ? { providerRetryConsent: {version: 1, payerId, acceptedAt: now.toISOString()} } : {}),
         fingerprint: current.fingerprint, settingsProof: cardSettingsProof(before), beforeProof: proof,
         rootProof: current.target.providerProof || priorRoot, oldTokenHash: hashCardValue(before.Token),
         groupProof: hashCardValue(env.RIVHIT_CARD_UPDATE_GROUP_PRIVATE_TOKEN),
@@ -119,6 +126,8 @@ export async function updateRecurringCard({ store, env, clubId, payerId, seriesI
     }
     if (!journal || journal.id !== workflowId || journal.seriesId !== seriesId || journal.payerId !== payerId) fail('WORKFLOW_MISMATCH');
     if (journal.stage === 'CONFIRMED') { response = publicResult(); return; }
+    if (requiresRetryConsent && (journal.providerRetryConsent?.version !== 1 || journal.providerRetryConsent?.payerId !== payerId
+      || !Number.isFinite(Date.parse(journal.providerRetryConsent?.acceptedAt)))) fail('RETRY_CONSENT_REQUIRED');
     if (journal.fingerprint !== current.fingerprint || journal.groupProof !== hashCardValue(env.RIVHIT_CARD_UPDATE_GROUP_PRIVATE_TOKEN)) fail('PROFILE_CHANGED');
     // Resolve an uncertain mutation by READ-BACK ONLY, including after expiry.
     if (journal.stage !== 'UPDATE_SENT' && now.getTime() > Date.parse(journal.expiresAt)) fail('EXPIRED_REVIEW');

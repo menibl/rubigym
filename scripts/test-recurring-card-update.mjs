@@ -4,6 +4,7 @@ import pg from 'pg';
 import {createDatabaseStore} from '../server/database.js';
 import {updateRecurringCard} from '../server/recurring-card-update.js';
 import {cardWorkflowKey} from '../server/recurring-card-proof.js';
+import {readRecurringContinuation} from '../server/recurring-checkout.js';
 
 const [portArg, optIn] = process.argv.slice(2);
 assert.equal(optIn, '--isolated-postgres');
@@ -37,7 +38,7 @@ try {
     Currency: 1, IsActive: true, AutoCharge: true, Token: oldToken, RecurringCycle: 3, RecurringDay: 1, RecurringStep: 1,
     RecurringSaleCount: 12, StartDate: '2026-11-01', EndDate: '2027-10-01', ChargeCount: 1,
     IpnUrl: 'https://club.invalid/api/payments/rivhit/webhook', CardNum: '****1234'};
-  const env = {RIVHIT_ENABLE_CARD_UPDATE: 'true', RIVHIT_CARD_UPDATE_NO_RETRY_CONFIRMED: 'true',
+  const env = {RIVHIT_ENABLE_CARD_UPDATE: 'true', RIVHIT_CARD_UPDATE_NO_RETRY_CONFIRMED: 'false', RIVHIT_CARD_UPDATE_PILOT_PAYER_IDS: payerId,
     RIVHIT_CARD_UPDATE_GROUP_PRIVATE_TOKEN: 'fixture-page-only', PAYMENT_SIGNING_SECRET: 'isolated-test-secret',
     PUBLIC_APP_URL: 'https://club.invalid/', CARD_UPDATE_PROVIDER_ORIGIN: 'https://provider.invalid'};
   let nonce, pages = 0, updates = 0, checks = 0;
@@ -52,16 +53,20 @@ try {
     throw new Error('Simulated lost successful response');
   };
   const run = (databaseStore, args) => updateRecurringCard({store: databaseStore, env, clubId, payerId, seriesId, post, ...args});
-  const first = await run(store, {action: 'start', confirmed: true});
+  await assert.rejects(run(store, {action: 'start', confirmed: true}), /RETRY_CONSENT_REQUIRED/);
+  assert.equal(pages, 0);
+  const first = await run(store, {action: 'start', confirmed: true, acceptProviderRetryRisk: true});
   assert.equal(first.stage, 'PAGE_CREATED');
   restoredStore = await createDatabaseStore(databaseUrl, 'false');
-  assert.deepEqual(await run(restoredStore, {action: 'start', confirmed: true}), first);
+  assert.deepEqual(await run(restoredStore, {action: 'start', confirmed: true, acceptProviderRetryRisk: true}), first);
   // Real cross-pool advisory locking, same namespace as family transfers/name sync.
   await store.withRecurringSeriesLock(clubId, seriesId, async () => {
-    await assert.rejects(run(restoredStore, {action: 'start', confirmed: true}), /CARD_UPDATE_BUSY/);
+    await assert.rejects(run(restoredStore, {action: 'start', confirmed: true, acceptProviderRetryRisk: true}), /CARD_UPDATE_BUSY/);
   });
   const encrypted = await restoredStore.getRecurringContinuation(clubId, cardWorkflowKey(seriesId, payerId));
   assert.equal(encrypted.user_id, payerId);
+  const journal = await readRecurringContinuation(restoredStore, env.PAYMENT_SIGNING_SECRET, clubId, cardWorkflowKey(seriesId, payerId), payerId);
+  assert.equal(journal.providerRetryConsent.version, 1); assert.equal(journal.providerRetryConsent.payerId, payerId);
   for (const secret of [privateToken, oldToken, 'provider.invalid']) assert.equal(encrypted.encrypted_checkout.includes(secret), false);
   const result = await run(restoredStore, {action: 'complete', workflowId: first.workflowId});
   assert.equal(result.stage, 'CONFIRMED'); assert.equal(result.last4, '9876');
@@ -70,7 +75,7 @@ try {
   const after = await store.getClubState(clubId);
   assert.equal(after.revision, before.revision); assert.deepEqual(after.payload, before.payload);
   assert.equal(realRequests, 0);
-  console.log(JSON.stringify({passed: true, encryptedSql: true, crossPoolLock: true, resumedAfterReconnect: true,
+  console.log(JSON.stringify({passed: true, encryptedSql: true, pilotConsentPersisted: true, crossPoolLock: true, resumedAfterReconnect: true,
     unchangedClubState: true, pages, tokenUpdates: updates, zeroAmountVerifications: checks, realRequests, realCharges: 0, realSms: 0}));
 } finally {
   globalThis.fetch = originalFetch;

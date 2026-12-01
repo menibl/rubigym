@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {CardUpdateScope} from '../components/RecurringCardUpdate';
+import {CardUpdateScope, CardUpdateRetryConsent} from '../components/RecurringCardUpdate';
 
 test('shared card preview discloses every affected member/plan and does not call a card change a payment', () => {
   const html = renderToStaticMarkup(<CardUpdateScope instruction={{seriesId: 'fixture', amount: 780, members: [
@@ -24,5 +24,18 @@ test('card adapter keeps prototype/provider fences and opaque-only browser reque
   assert.match(view, /result.stage !== 'PAGE_CREATED'/);
   assert.match(view, /result.stage !== 'CONFIRMED'/);
   assert.match(view, /submitted.current/);
-  assert.doesNotMatch(view, /<input|<iframe|\.Token|\.privateSaleToken/);
+  assert.doesNotMatch(view, /<iframe|\.Token|\.privateSaleToken|type="(?:text|number|tel)"/);
+});
+
+test('pilot risk is explicit, unchecked by default and blocks start until separately accepted', () => {
+  const html = renderToStaticMarkup(<CardUpdateRetryConsent checked={false} disabled={false} onChange={() => {}}/>);
+  assert.match(html, /ייתכן חיוב בפועל בכרטיס החדש/);
+  assert.match(html, /חיובים קודמים שנכשלו/);
+  assert.match(html, /ההוראה המשפחתית כולה/);
+  assert.match(html, /type="checkbox"/);
+  assert.doesNotMatch(html, /checked=""/);
+  const view = readFileSync(new URL('../components/RecurringCardUpdate.tsx', import.meta.url), 'utf8');
+  assert.match(view, /requiresRetryConsent && !retryAccepted/);
+  assert.match(view, /setRetryAccepted\(false\)/);
+  assert.match(view, /acceptProviderRetryRisk: retryAccepted/);
 });
