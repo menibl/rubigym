@@ -24,6 +24,12 @@ services:
       PUBLIC_LANDING_URL: ${PUBLIC_LANDING_URL:-https://home.${APP_DOMAIN}/}
     expose:
       - "8080"
+    volumes:
+      # Non-secret operator switches, immutable to the unprivileged app.
+      - type: bind
+        source: /var/lib/gymflow-controls
+        target: /run/gymflow-controls
+        read_only: true
     read_only: true
     tmpfs:
       - /tmp:size=32m,noexec,nosuid,nodev

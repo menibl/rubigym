@@ -12,7 +12,7 @@ export function CardUpdateScope({instruction}: {instruction: CardUpdateInstructi
 
 export function CardUpdateRetryConsent({checked, disabled, onChange}: {checked: boolean; disabled: boolean; onChange: (value: boolean) => void}) {
   return <div role="alert" className="space-y-3 rounded-lg border border-rose-400 bg-rose-950 p-3 text-rose-100">
-    <strong>בדיקה מוגבלת — ייתכן ניסיון גבייה של חוב קיים</strong>
+    <strong>חשוב לדעת — ייתכן ניסיון גבייה של חוב קיים</strong>
     <p>עדיין לא אומת אם רווחית מפעילה ניסיון גבייה אוטומטי לחיובים קודמים שנכשלו לאחר החלפת הכרטיס. ייתכן חיוב בפועל בכרטיס החדש. בהוראה משותפת הדבר חל על ההוראה המשפחתית כולה.</p>
     <label className="flex items-start gap-3"><input type="checkbox" checked={checked} disabled={disabled} onChange={event => onChange(event.target.checked)} className="mt-1 h-5 w-5 shrink-0"/>
       <span>אני מאשר/ת החלפת כרטיס בהוראה זו גם אם רווחית תנסה בעקבותיה לגבות חיובים קודמים שנכשלו.</span></label>

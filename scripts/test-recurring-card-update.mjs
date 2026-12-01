@@ -5,6 +5,7 @@ import {createDatabaseStore} from '../server/database.js';
 import {updateRecurringCard} from '../server/recurring-card-update.js';
 import {cardWorkflowKey} from '../server/recurring-card-proof.js';
 import {readRecurringContinuation} from '../server/recurring-checkout.js';
+import {cardUpdateRuntimeEnv} from '../server/card-update-runtime.js';
 
 const [portArg, optIn] = process.argv.slice(2);
 assert.equal(optIn, '--isolated-postgres');
@@ -38,9 +39,10 @@ try {
     Currency: 1, IsActive: true, AutoCharge: true, Token: oldToken, RecurringCycle: 3, RecurringDay: 1, RecurringStep: 1,
     RecurringSaleCount: 12, StartDate: '2026-11-01', EndDate: '2027-10-01', ChargeCount: 1,
     IpnUrl: 'https://club.invalid/api/payments/rivhit/webhook', CardNum: '****1234'};
-  const env = {RIVHIT_ENABLE_CARD_UPDATE: 'true', RIVHIT_CARD_UPDATE_NO_RETRY_CONFIRMED: 'false', RIVHIT_CARD_UPDATE_PILOT_PAYER_IDS: payerId,
+  const env = await cardUpdateRuntimeEnv({
     RIVHIT_CARD_UPDATE_GROUP_PRIVATE_TOKEN: 'fixture-page-only', PAYMENT_SIGNING_SECRET: 'isolated-test-secret',
-    PUBLIC_APP_URL: 'https://club.invalid/', CARD_UPDATE_PROVIDER_ORIGIN: 'https://provider.invalid'};
+    PUBLIC_APP_URL: 'https://club.invalid/', CARD_UPDATE_PROVIDER_ORIGIN: 'https://provider.invalid'},
+    async () => '{"version":1,"enabled":true,"acceptProviderRetryRisk":true}');
   let nonce, pages = 0, updates = 0, checks = 0;
   const post = async (path, body) => {
     if (path === '/RecurringSaleDetails') return {Status: 0, data: structuredClone(details)};
@@ -75,7 +77,7 @@ try {
   const after = await store.getClubState(clubId);
   assert.equal(after.revision, before.revision); assert.deepEqual(after.payload, before.payload);
   assert.equal(realRequests, 0);
-  console.log(JSON.stringify({passed: true, encryptedSql: true, pilotConsentPersisted: true, crossPoolLock: true, resumedAfterReconnect: true,
+  console.log(JSON.stringify({passed: true, generalControl: true, encryptedSql: true, retryConsentPersisted: true, crossPoolLock: true, resumedAfterReconnect: true,
     unchangedClubState: true, pages, tokenUpdates: updates, zeroAmountVerifications: checks, realRequests, realCharges: 0, realSms: 0}));
 } finally {
   globalThis.fetch = originalFetch;

@@ -26,7 +26,7 @@ Implemented in `server/recurring-card-update.js`, `recurring-card-proof.js`, the
 6. NO payment receipt, access, debt or club-state mutation by the card workflow. Existing failed charges remain unresolved until genuine payment verification. No CreateSale, SaleChargeToken, ChargePendingSale, new recurring setup or arrears retry call exists in this workflow. The adapter allowlists exact operations/fields.
 
 ### Live activation prerequisites (NOT performed in this PR)
-The route defaults to disabled and the member button is hidden. Regular (non-pilot) activation requires all these server settings:
+The route defaults to disabled and the member button is hidden. The original assured-no-retry activation path requires all these server settings:
 - `RIVHIT_ENABLE_CARD_UPDATE=true`
 - `RIVHIT_CARD_UPDATE_GROUP_PRIVATE_TOKEN`: a merchant-authorized hosted tokenization page capability (configure securely; never share/log it).
 - Existing `PAYMENT_SIGNING_SECRET`, `PUBLIC_APP_URL` and encrypted SQL storage/series locks.
@@ -40,6 +40,19 @@ Only an allowlisted actual invoice payer sees the control. The UI discloses all 
 The app still sends only the token-only page request and the same-series UpdateToken, never a separate collection/retry/charge command. That does NOT guarantee the provider itself will not collect. Card-update success is NOT reported as a paid or unpaid debt; separate receipt verification remains authoritative. A changed charge counter during read-back causes review without replaying the update. Do not repeat the update to investigate an ambiguous result; inspect the provider series/history instead.
 
 No live pilot has been enabled by this code change. Selecting the pilot account, deploying via the approved branch flow and securely configuring the merchant settings are separate activation steps. No real card updates or charges were performed during development/tests.
+
+### General activation requested by the operator (not a separate pilot UI)
+The operator subsequently requested access for ALL authenticated invoice payers, with a manual test by Meni. `RIVHIT_CARD_UPDATE_ALLOW_ALL_WITH_RETRY_CONSENT=true` permits general activation without pretending that provider retry behavior has been confirmed. The same explicit unchecked risk consent, server-side consent journal, ownership checks and zero separate charge API calls remain mandatory.
+
+The approved operations wrapper adds exactly two argument-free commands:
+- `sudo /usr/local/sbin/gymflow-ops enable-card-updates`
+- `sudo /usr/local/sbin/gymflow-ops disable-card-updates`
+
+These atomically write ONLY a fixed three-field non-secret JSON switch in `/var/lib/gymflow-controls/card-update.json`, with root ownership and a 0755 directory / 0644 file, rejecting symlink targets. They NEVER read or edit the production env/credentials, invoke a provider, replace a card, update a mandate or automatically restart the service. The application sees this directory through a read-only bind mount and cannot change the control. An absent control preserves prior environment behavior; disabled/malformed/unreadable control fails closed.
+
+After deploying the approved MAIN commit, activation requires the enable command followed by a SEPARATELY approved `sudo /usr/local/sbin/gymflow-ops restart-app`. The app loads the non-secret control at startup. It uses a dedicated tokenization page capability when securely configured, otherwise the existing recurring merchant page capability already held by the application. Every new hosted request explicitly sets SaleType=3 and CreateRecurringSale=false; actual tokenization permission/zero-amount completion must still be verified by the provider. No secret values are copied into this switch, source, public state or logs. Unknown merchant permission remains a visible provider error, never permission to charge/create a second series.
+
+Operator disable plus a separately approved restart hides/blocks further card operations without cancelling or altering any existing instruction. Rollback to an older app ignores the new control (the normal environment activation gates still apply). Card replacement is NOT amount adjustment, one-month freeze credit, cancellation or collection settlement; those billing changes remain separate/manual.
 
 Before enabling, validate tokenization permissions, zero-charge SaleDetails/Verify shape, same-series read-back and no immediate retry in a provider sandbox. This PR uses fake providers ONLY and cannot certify merchant permissions or real gateway behavior. No real cards have been replaced, no debt collected and no SMS sent. Settings are server-side and Docker already loads its configured env file; no credentials or deployment changes are committed.
 
