@@ -16,7 +16,7 @@ test('member freeze status separates access from unapplied billing and extension
 });
 test('legacy request is visibly pending and manager activation uses the new endpoint',()=>{
   const html=renderToStaticMarkup(<MembershipFreezeStatus user={{...user,membershipFreezeRequestedAt:'2026-11-30T10:00:00Z'}} manager/>);
-  assert.match(html,/בקשת הקפאה ישנה — טרם הופעלה/);assert.match(html,/הפעלת בקשה ישנה לחודש החל מהיום/);
+  assert.match(html,/בקשת הקפאה ישנה — טרם הופעלה/);assert.match(html,/הפעלת בקשה ישנה לחודש הנבחר/);assert.match(html,/type="month"/);
 });
 test('no request or history means no invented freeze status',()=>{
   assert.equal(renderToStaticMarkup(<MembershipFreezeStatus user={user}/>),'');

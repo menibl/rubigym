@@ -64,8 +64,9 @@ import { preservePaidWorkoutPlan } from '../shared/workout-gym-access.js';
 import { updateExerciseWorkingValues } from '../shared/exercise-working-values.js';
 import { sameProviderPayment } from '../shared/payment-ledger.js';
 import { financeSyncTasks } from './finance-reconciliation.js';
-import {saveMembershipFreeze,previewFreezeBilling} from './membership-freeze.js';
+import {saveMembershipFreeze,saveMembershipCancellation,previewFreezeBilling} from './membership-freeze.js';
 import {preserveFreezeFields} from '../shared/membership-freeze.js';
+import {membershipFrozenOn} from '../shared/freeze-access.js';
 
 const RIVHIT_TEST_BASE_URL = 'https://testicredit.rivhit.co.il/API/PaymentPageRequest.svc';
 const RIVHIT_PRODUCTION_BASE_URL = 'https://icredit.rivhit.co.il/API/PaymentPageRequest.svc';
@@ -874,6 +875,7 @@ export const applyVerifiedPurchaseToUsers = (users, userId, order, amount, catal
         isCancelledEarly: false,
         cancellationRequestedAt: undefined,
         cancellationEffectiveDate: undefined,
+        ...(candidate.membershipCancellationRequestId ? {isCancelledEarly:candidate.isCancelledEarly,cancellationRequestedAt:candidate.cancellationRequestedAt,cancellationEffectiveDate:candidate.cancellationEffectiveDate}:{}),
         offlinePaymentApproved: false,
         familyMembersCount: order.f || candidate.familyMembersCount,
         ...familyPurchaseIdentity(candidate, order),
@@ -1276,7 +1278,7 @@ const handleFamilySplit = async (request, env, action) => {
   for (const child of line.groupLines || [line]) {
     const member = state.payload.users.find(user => user.id === child.memberId);
     if (!payer || !member || (member.id !== payerId && (member.familyPayerId !== payerId || !payer.isFamilyPayer || member.familyId !== payer.familyId))) return json({ message: 'בן המשפחה אינו משויך למשלם.' }, 403, corsHeaders(request, env));
-    if (member.isMembershipFrozen && (!member.membershipFrozenUntil || member.membershipFrozenUntil >= today)) return json({ message: 'המנוי מוקפא. לא נפתח חיוב.' }, 409, corsHeaders(request, env));
+    if (membershipFrozenOn(member,today)) return json({ message: 'המנוי מוקפא. לא נפתח חיוב.' }, 409, corsHeaders(request, env));
     // Check every beneficiary, not just the group's lead. A new receipt or
     // another pending series must not be rolled into a duplicate family charge.
     const refreshed = familySplitLines([{ memberId: child.memberId, memberName: child.memberName, membershipType: child.membershipType, participation: 'INCLUDED' }],
@@ -2767,8 +2769,15 @@ const handleApi = async (request, env, url) => {
       if(!identity)return json({message:'Unauthorized'},401,headers);
       const body=await request.json();
       try {
-        return json(await saveMembershipFreeze(env.STATE_STORE,identity.session.club_id,identity.account.user_id,identity.account.role,body.memberId,body.requestId),200,headers);
+        return json(await saveMembershipFreeze(env.STATE_STORE,identity.session.club_id,identity.account.user_id,identity.account.role,body.memberId,body.requestId,new Date(),body.month),200,headers);
       }catch(error){if(!error.status)throw error;return json({message:error.message},error.status,headers);}
+    }
+    if (url.pathname === '/api/membership/cancel' && request.method === 'POST') {
+      const identity=await getIdentity();
+      if(!identity)return json({message:'Unauthorized'},401,headers);
+      const body=await request.json();
+      try {return json(await saveMembershipCancellation(env.STATE_STORE,identity.session.club_id,identity.account.user_id,identity.account.role,body.memberId,body.requestId),200,headers);}
+      catch(error){if(!error.status)throw error;return json({message:error.message},error.status,headers);}
     }
     if (url.pathname === '/api/membership/freeze/billing-preview' && request.method === 'POST') {
       const identity=await getIdentity();

@@ -89,7 +89,8 @@ test('reports cancellation and professional profile changes', () => {
     users: [manager, {...trainee, cancellationRequestedAt: '2026-08-28', cancellationEffectiveDate: '2026-09-28'}], messages: [],
     traineeProfiles: [{traineeId: trainee.id, primaryGoal: 'ירידה במשקל'}]
   }, timestamp);
-  assert.equal(result.messages.length, 1);
-  assert.match(result.messages[0].content, /ביטול עודכנו/);
-  assert.match(result.messages[0].content, /המטרות או המגבלות עודכנו/);
+  assert.equal(result.messages.length, 2);
+  assert.ok(result.messages.some(message=>/ביטול עודכנו/.test(message.content)));
+  assert.ok(result.messages.some(message=>/המטרות או המגבלות עודכנו/.test(message.content)));
+  assert.ok(result.messages.some(message=>/תום ההודעה המוקדמת/.test(message.content)));
 });

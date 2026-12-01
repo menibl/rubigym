@@ -2,6 +2,7 @@ import { MembershipPlanConfig, MembershipType, User } from '../types';
 import { billingPeriodForPlan, membershipDurationMonthsForPlan } from './membershipBilling';
 import { calendarTerm,clubDate } from '../../shared/membership-calendar.js';
 import {monthAfter} from '../../shared/membership-freeze.js';
+import {membershipFrozenOn} from '../../shared/freeze-access.js';
 
 export const toLocalIsoDate = (date: Date) => {
   const year = date.getFullYear();
@@ -46,10 +47,7 @@ export const createMembershipTerm = (type: MembershipType, startedAt = new Date(
   };
 };
 
-export const isMembershipFreezeActive = (user: User, now = new Date()) => Boolean(
-  user.isMembershipFrozen
-  && (!user.membershipFrozenUntil || user.membershipFrozenUntil >= clubDate(now))
-);
+export const isMembershipFreezeActive = (user: User, now = new Date()) => membershipFrozenOn(user,clubDate(now));
 
 export const canUseAnnualFreeze = (user: User, now = new Date()) => {
   if (isMembershipFreezeActive(user, now)) return false;

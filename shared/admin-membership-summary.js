@@ -1,4 +1,5 @@
 import { clubDate, isCalendarMembership, nextMonthStart } from './membership-calendar.js';
+import {membershipFrozenOn} from './freeze-access.js';
 import { validReminderDate } from './payment-reminder-policy.js';
 import { uniquePayments } from './payment-ledger.js';
 import { isTestPayment, paymentCoversPlan } from './admin-trainees.js';
@@ -43,7 +44,7 @@ export function adminMembershipSummary(user, payments = [], now = new Date()) {
     const term = contract && contract.status !== 'PAYMENT_FAILED' && contract.endsAt > today
       ? { expiry: contract.endsAt, exclusive: true, termSource: 'CONTRACT' } : planTerm(user, type, paid);
     const expired = term.expiry ? term.exclusive ? term.expiry <= today : term.expiry < today : false;
-    const frozen = Boolean(user.isMembershipFrozen && (!user.membershipFrozenUntil || user.membershipFrozenUntil >= today));
+    const frozen = membershipFrozenOn(user,today);
     const cancelled = Boolean(user.cancellationEffectiveDate && user.cancellationEffectiveDate <= today);
     const assignedPlan = assigned.includes(type);
     const credited = paid && related.some(payment => payment.status === 'PAID' && (payment.familyCreditSourcePaymentId === paid.id

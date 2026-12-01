@@ -1,16 +1,30 @@
-import {freezeMember} from '../shared/membership-freeze.js';
+import {freezeMember,requestMembershipCancellation} from '../shared/membership-freeze.js';
 import {appendUserChangeMessages} from './user-change-messages.js';
 
-export async function saveMembershipFreeze(store,clubId,actorId,role,memberId,requestId,now=new Date()) {
+export async function saveMembershipFreeze(store,clubId,actorId,role,memberId,requestId,now=new Date(),month) {
   if(typeof requestId!=='string' || !/^[a-zA-Z0-9-]{8,100}$/.test(requestId)) throw Object.assign(new Error('מזהה בקשת ההקפאה אינו תקין.'),{status:400});
   for(let attempt=0;attempt<5;attempt++) {
     const state=await store.getClubState(clubId);
     if(!state) throw Object.assign(new Error('נתוני המועדון אינם זמינים.'),{status:503});
-    const result=freezeMember(state.payload,actorId,role,memberId,requestId,now);
+    const result=freezeMember(state.payload,actorId,role,memberId,requestId,now,month);
     if(result.unchanged)return {freeze:result.freeze};
     const payload=appendUserChangeMessages(state.payload,result.payload,now);
     const saved=await store.putClubState(clubId,payload,state.revision);
     if(!saved.conflict)return {freeze:result.freeze};
+  }
+  throw Object.assign(new Error('נתוני המנוי השתנו. יש לרענן ולנסות שוב.'),{status:409});
+}
+
+export async function saveMembershipCancellation(store,clubId,actorId,role,memberId,requestId,now=new Date()) {
+  if(typeof requestId!=='string' || !/^[a-zA-Z0-9-]{8,100}$/.test(requestId))throw Object.assign(new Error('מזהה בקשת הביטול אינו תקין.'),{status:400});
+  for(let attempt=0;attempt<5;attempt++) {
+    const state=await store.getClubState(clubId);
+    if(!state)throw Object.assign(new Error('נתוני המועדון אינם זמינים.'),{status:503});
+    const result=requestMembershipCancellation(state.payload,actorId,role,memberId,requestId,now);
+    if(result.unchanged)return {effectiveDate:result.effectiveDate};
+    const payload=appendUserChangeMessages(state.payload,result.payload,now);
+    const saved=await store.putClubState(clubId,payload,state.revision);
+    if(!saved.conflict)return {effectiveDate:result.effectiveDate};
   }
   throw Object.assign(new Error('נתוני המנוי השתנו. יש לרענן ולנסות שוב.'),{status:409});
 }

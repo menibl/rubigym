@@ -25,26 +25,33 @@ const server=createServer(async(req,res)=>{
   }catch{res.writeHead(500);res.end('Isolated fixture failed');}
 });
 try{
-  const today=clubDate(),expiry=monthAfter(today);
+  const today=clubDate(),expiry=monthAfter(`${today.slice(0,7)}-01`,3);
   const payer={id:'payer',name:'Fixture Payer',role:'TRAINEE',familyId:'family',isFamilyPayer:true,membershipType:'GROUP_ANNUAL',membershipStatus:'ACTIVE',membershipExpiry:expiry,membershipExpiryExclusive:true};
   const child={id:'child',name:'Fixture Child',role:'TRAINEE',familyId:'family',familyPayerId:'payer',membershipType:'OPEN_GYM',membershipStatus:'ACTIVE',membershipExpiry:expiry};
-  await store.putClubState(clubId,{users:[payer,child],payments:[{id:'receipt',traineeId:'payer',status:'PAID',amount:1152}],messages:[],settings:{},sessions:[],openGymSessions:[]},0);
+  await store.putClubState(clubId,{users:[payer,child,{id:'manager',role:'MANAGER'}],payments:[{id:'receipt',traineeId:'payer',status:'PAID',amount:1152}],messages:[],settings:{},sessions:[],openGymSessions:[]},0);
   await store.upsertAccount({clubId,userId:payer.id,username:'fixture-payer',passwordHash:'fixture-login-disabled',role:payer.role,profile:payer});
   const session=await createAuthenticatedSession(store,clubId,payer.id);
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));origin=`http://127.0.0.1:${server.address().port}`;
   globalThis.fetch=async(url,init)=>{if(!String(url).startsWith(origin+'/')){externalAttempts++;throw new Error('External request blocked');}return realFetch(url,init);};
-  const freeze=(memberId,requestId)=>fetch(origin+'/api/membership/freeze',{method:'POST',headers:{Cookie:session.cookie,'Content-Type':'application/json'},body:JSON.stringify({memberId,requestId})});
-  const responses=await Promise.all([freeze('child','fixture-request-0001'),freeze('child','fixture-request-0001')]);
+  const freeze=(memberId,requestId,month)=>fetch(origin+'/api/membership/freeze',{method:'POST',headers:{Cookie:session.cookie,'Content-Type':'application/json'},body:JSON.stringify({memberId,requestId,month})});
+  const selectedMonth=monthAfter(`${today.slice(0,7)}-01`).slice(0,7);
+  const responses=await Promise.all([freeze('child','fixture-request-0001',selectedMonth),freeze('child','fixture-request-0001',selectedMonth)]);
   assert.deepEqual(responses.map(r=>r.status),[200,200]);
   let state=await store.getClubState(clubId);
-  assert.equal(state.payload.users[1].isMembershipFrozen,true);assert.equal(state.payload.users[1].membershipFreezes.length,1);
-  assert.equal(state.payload.users[1].membershipFreezes[0].endsAtExclusive,expiry);
+  assert.equal(state.payload.users[1].isMembershipFrozen,false);assert.equal(state.payload.users[1].membershipFreezes.length,1);
+  assert.equal(state.payload.users[1].membershipFreezes[0].endsAtExclusive,monthAfter(`${selectedMonth}-01`));
+  assert.equal(state.payload.users[1].membershipFreezes[0].startedAt,`${selectedMonth}-01`);
   assert.deepEqual(state.payload.users[0],payer);assert.equal(state.payload.payments[0].amount,1152);
   assert.equal((await freeze('child','fixture-request-0002')).status,409);
   const restored=await fetch(origin+'/api/state',{headers:{Cookie:session.cookie}});assert.equal(restored.status,200);
   const reloaded=await restored.json();assert.equal(reloaded.payload.users.find(u=>u.id==='child').membershipFreezes.length,1);
+  const cancel=()=>fetch(origin+'/api/membership/cancel',{method:'POST',headers:{Cookie:session.cookie,'Content-Type':'application/json'},body:JSON.stringify({memberId:'payer',requestId:'cancel-fixture-request'})});
+  assert.deepEqual((await Promise.all([cancel(),cancel()])).map(r=>r.status),[200,200]);
+  state=await store.getClubState(clubId);
+  assert.equal(state.payload.users[0].cancellationEffectiveDate,monthAfter(today));
+  assert.equal(state.payload.messages.filter(m=>m.id.startsWith('msg-membership-billing-') && m.receiverId==='manager').length,2);
   assert.equal(externalAttempts,0);
-  console.log(JSON.stringify({passed:true,checks:['authenticated parent HTTP freeze','concurrent retries idempotent','persisted in PostgreSQL and returned after reload','other family member and paid receipt unchanged'],externalAttempts,realCharges:0,realSms:0}));
+  console.log(JSON.stringify({passed:true,checks:['authenticated parent HTTP calendar freeze','concurrent freeze and cancellation retries idempotent','selected future month persisted in PostgreSQL and returned after reload','manager billing chat notices exactly once','other family member and paid receipt unchanged'],externalAttempts,realCharges:0,realSms:0}));
 }finally{
   globalThis.fetch=realFetch;if(server.listening)await new Promise(resolve=>server.close(resolve));
   await store.close();await admin.query(`DROP DATABASE "${database}"`);await admin.end();
