@@ -1,6 +1,8 @@
 import { MembershipPlanConfig, MembershipType, User } from '../types';
 import { billingPeriodForPlan, membershipDurationMonthsForPlan } from './membershipBilling';
-import { calendarTerm } from '../../shared/membership-calendar.js';
+import { calendarTerm,clubDate } from '../../shared/membership-calendar.js';
+import {monthAfter} from '../../shared/membership-freeze.js';
+import {membershipFrozenOn} from '../../shared/freeze-access.js';
 
 export const toLocalIsoDate = (date: Date) => {
   const year = date.getFullYear();
@@ -45,17 +47,12 @@ export const createMembershipTerm = (type: MembershipType, startedAt = new Date(
   };
 };
 
-export const isMembershipFreezeActive = (user: User, now = new Date()) => Boolean(
-  user.isMembershipFrozen
-  && (!user.membershipFrozenUntil || user.membershipFrozenUntil >= toLocalIsoDate(now))
-);
+export const isMembershipFreezeActive = (user: User, now = new Date()) => membershipFrozenOn(user,clubDate(now));
 
 export const canUseAnnualFreeze = (user: User, now = new Date()) => {
   if (isMembershipFreezeActive(user, now)) return false;
   if (!user.membershipFreezeUsedAt) return true;
-  const nextAvailable = new Date(`${user.membershipFreezeUsedAt}T00:00:00`);
-  nextAvailable.setFullYear(nextAvailable.getFullYear() + 1);
-  return now >= nextAvailable;
+  return clubDate(now) >= monthAfter(user.membershipFreezeUsedAt,12);
 };
 
 export const isMembershipCancellationEffective = (user: User, now = new Date()) => Boolean(

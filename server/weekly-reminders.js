@@ -1,4 +1,5 @@
 import { membershipExpired } from '../shared/membership-calendar.js';
+import {membershipFrozenOn} from '../shared/freeze-access.js';
 import { isCancelledOccurrence } from '../shared/scheduled-occurrence.js';
 const groups = new Set(['CORE_GROUPS', 'GROUP_MONTHLY', 'GROUP_ANNUAL', 'DEDICATED_GROUP_HALF_YEAR', 'YOUTH_ONCE_WEEKLY', 'YOUTH_TWICE_WEEKLY']);
 const openGym = new Set(['OPEN_GYM', 'OPEN_GYM_WITH_PLAN']);
@@ -22,7 +23,7 @@ export function weeklyMessages(payload, now) {
   return (payload.users || []).flatMap(user => {
     if (user.role !== 'TRAINEE' || user.membershipStatus !== 'ACTIVE' || user.registrationIncomplete || user.registrationPaymentPending || user.familyPaymentPending
       || !Number.isFinite(Date.parse(user.membershipExpiry || '')) || membershipExpired(user, slot.date)
-      || (user.isMembershipFrozen && (!user.membershipFrozenUntil || user.membershipFrozenUntil >= slot.date))) return [];
+      || membershipFrozenOn(user,slot.date)) return [];
     const plans = [user.membershipType, ...(user.secondaryMemberships || [])];
     const hasGroups = plans.some(p => groups.has(p));
     const lines = [];

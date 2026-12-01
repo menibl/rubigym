@@ -1,3 +1,4 @@
+import {membershipBillingMessage} from './membership-billing-message.js';
 const membershipLabels = {
   OPEN_GYM: 'Open Gym', GROUP_MONTHLY: 'קבוצתי חודשי', GROUP_ANNUAL: 'קבוצתי שנתי',
   CORE_GROUPS: 'קבוצות', YOUTH_TWICE_WEEKLY: 'נוער פעמיים בשבוע', YOUTH_ONCE_WEEKLY: 'נוער פעם בשבוע',
@@ -74,6 +75,15 @@ export const appendUserChangeMessages = (beforePayload = {}, afterPayload = {}, 
   let sequence = 0;
   for (const user of afterUsers.filter(candidate => candidate.role === 'TRAINEE')) {
     const previous = beforeById.get(user.id);
+    if(previous) {
+      const events=(user.membershipFreezes || []).filter(f=>!(previous.membershipFreezes || []).some(old=>old.id===f.id)).map(record=>({kind:'FREEZE',record,key:record.id}));
+      if(user.cancellationEffectiveDate && previous.cancellationEffectiveDate!==user.cancellationEffectiveDate)events.push({kind:'CANCEL',key:`cancel-${user.id}-${user.cancellationEffectiveDate}`});
+      for(const event of events)for(const manager of staff.filter(s=>s.role==='MANAGER')) {
+        const id=`msg-membership-billing-${event.key}-${manager.id}`;
+        if(existingMessages.some(m=>m.id===id))continue;
+        messages.push({...messageFor(user,manager,membershipBillingMessage(afterPayload,user,event),timestamp,sequence++),id});
+      }
+    }
     let content = '';
     if (!previous) content = `עדכון מערכת: ${user.name} הצטרף/ה למועדון במסלול ${membershipName(user.membershipType)}.`;
     else {

@@ -66,6 +66,9 @@ import { updateExerciseWorkingValues } from '../shared/exercise-working-values.j
 import { sameProviderPayment } from '../shared/payment-ledger.js';
 import { financeSyncTasks } from './finance-reconciliation.js';
 import {recordRecurringHistoryIssue,clearVerifiedHistoryIssue} from './recurring-history-issue.js';
+import {saveMembershipFreeze,saveMembershipCancellation,previewFreezeBilling} from './membership-freeze.js';
+import {preserveFreezeFields} from '../shared/membership-freeze.js';
+import {membershipFrozenOn} from '../shared/freeze-access.js';
 
 const RIVHIT_TEST_BASE_URL = 'https://testicredit.rivhit.co.il/API/PaymentPageRequest.svc';
 const RIVHIT_PRODUCTION_BASE_URL = 'https://icredit.rivhit.co.il/API/PaymentPageRequest.svc';
@@ -809,7 +812,7 @@ const membershipTermFor = (type, order = {}) => {
   };
 };
 
-const applyVerifiedPurchaseToUsers = (users, userId, order, amount, catalog = []) => {
+export const applyVerifiedPurchaseToUsers = (users, userId, order, amount, catalog = []) => {
   if (order.gp) {
     if (order.gp.length < 2 || order.gp.length > 30 || new Set(order.gp.map(line => `${line.memberId}:${line.membershipType}`)).size !== order.gp.length
       || order.gp.some(line => !(line.amount > 0) || !users.some(user => user.id === line.memberId))
@@ -869,13 +872,12 @@ const applyVerifiedPurchaseToUsers = (users, userId, order, amount, catalog = []
         nutritionPlanPaid: nutritionTypes.includes(order.m) ? true : candidate.nutritionPlanPaid,
         requestedWorkoutPlan: workoutTypes.includes(order.m) ? true : candidate.requestedWorkoutPlan,
         ...membershipTermFor(termType, order),
-        isMembershipFrozen: false,
-        membershipFreezeStartedAt: undefined,
-        membershipFreezeUsedAt: undefined,
-        membershipFrozenUntil: undefined,
+        // A late receipt/new purchase must not cancel a timed freeze or reset
+        // its rolling-year usage. Existing date-based guards end it naturally.
         isCancelledEarly: false,
         cancellationRequestedAt: undefined,
         cancellationEffectiveDate: undefined,
+        ...(candidate.membershipCancellationRequestId ? {isCancelledEarly:candidate.isCancelledEarly,cancellationRequestedAt:candidate.cancellationRequestedAt,cancellationEffectiveDate:candidate.cancellationEffectiveDate}:{}),
         offlinePaymentApproved: false,
         familyMembersCount: order.f || candidate.familyMembersCount,
         ...familyPurchaseIdentity(candidate, order),
@@ -1283,7 +1285,7 @@ const handleFamilySplit = async (request, env, action) => {
   for (const child of line.groupLines || [line]) {
     const member = state.payload.users.find(user => user.id === child.memberId);
     if (!payer || !member || (member.id !== payerId && (member.familyPayerId !== payerId || !payer.isFamilyPayer || member.familyId !== payer.familyId))) return json({ message: 'בן המשפחה אינו משויך למשלם.' }, 403, corsHeaders(request, env));
-    if (member.isMembershipFrozen && (!member.membershipFrozenUntil || member.membershipFrozenUntil >= today)) return json({ message: 'המנוי מוקפא. לא נפתח חיוב.' }, 409, corsHeaders(request, env));
+    if (membershipFrozenOn(member,today)) return json({ message: 'המנוי מוקפא. לא נפתח חיוב.' }, 409, corsHeaders(request, env));
     // Check every beneficiary, not just the group's lead. A new receipt or
     // another pending series must not be rolled into a duplicate family charge.
     const refreshed = familySplitLines([{ memberId: child.memberId, memberName: child.memberName, membershipType: child.membershipType, participation: 'INCLUDED' }],
@@ -2292,7 +2294,7 @@ const handleApi = async (request, env, url) => {
         }
       }
       const previousRegistration = state.payload.users?.find(candidate => candidate.id === user.id);
-      let safeUser = stripCredentials(pendingMedicalReview({ ...user, recurringMemberships: undefined, registrationIncomplete: false,
+      let safeUser = stripCredentials(pendingMedicalReview({ ...preserveFreezeFields(previousRegistration,user), recurringMemberships: undefined, registrationIncomplete: false,
         registrationVerifiedAt: previousRegistration?.registrationVerifiedAt,
         registrationCompletedAt: previousRegistration?.registrationCompletedAt || new Date().toISOString() }));
       let registrationPayment = body.payment;
@@ -2318,7 +2320,7 @@ const handleApi = async (request, env, url) => {
       if (!registrationPayment) safeUser = unpaidRegistration(safeUser);
       else safeUser = { ...safeUser, ...calendarTerm(safeUser.membershipType) };
       const safeFamilyUsers = familyUsers.map(candidate => {
-        const registered = pendingMedicalReview({ ...stripCredentials(candidate), recurringMemberships: undefined,
+        const registered = pendingMedicalReview({ ...preserveFreezeFields(undefined,stripCredentials(candidate)), recurringMemberships: undefined,
           registrationCompletedAt: new Date().toISOString(), registrationVerifiedAt: undefined });
         return registrationPayment ? { ...registered, ...calendarTerm(candidate.membershipType) } : unpaidRegistration(registered);
       });
@@ -2377,7 +2379,7 @@ const handleApi = async (request, env, url) => {
       const familyId = payer.familyId || `fam-${payer.id}`;
       const familyName = payer.familyName || String(candidate.familyName || `משפחת ${payer.name}`).slice(0, 100);
       const safeUser = pendingMedicalReview({
-        ...stripCredentials(candidate),
+        ...preserveFreezeFields(undefined,stripCredentials(candidate)),
         registrationCompletedAt: new Date().toISOString(), registrationVerifiedAt: undefined,
         recurringMemberships: undefined,
         familyId, familyName, familyPayerId: payer.id, isFamilyPayer: false,
@@ -2768,6 +2770,30 @@ const handleApi = async (request, env, url) => {
       if (!env.STATE_STORE.renameTraineeUsername) return json({ message: 'שינוי שם משתמש אינו זמין כעת. יש לנסות שוב.' }, 503, headers);
       try { return json(await env.STATE_STORE.renameTraineeUsername(clubId, body.userId, body.username), 200, headers); }
       catch (error) { return json({ message: error.code === '23505' ? 'שם המשתמש כבר תפוס.' : 'לא ניתן לשנות את שם המשתמש. ודאו שהשם אינו תפוס ושהמתאמן קיים.' }, 409, headers); }
+    }
+    if (url.pathname === '/api/membership/freeze' && request.method === 'POST') {
+      const identity=await getIdentity();
+      if(!identity)return json({message:'Unauthorized'},401,headers);
+      const body=await request.json();
+      try {
+        return json(await saveMembershipFreeze(env.STATE_STORE,identity.session.club_id,identity.account.user_id,identity.account.role,body.memberId,body.requestId,new Date(),body.month),200,headers);
+      }catch(error){if(!error.status)throw error;return json({message:error.message},error.status,headers);}
+    }
+    if (url.pathname === '/api/membership/cancel' && request.method === 'POST') {
+      const identity=await getIdentity();
+      if(!identity)return json({message:'Unauthorized'},401,headers);
+      const body=await request.json();
+      try {return json(await saveMembershipCancellation(env.STATE_STORE,identity.session.club_id,identity.account.user_id,identity.account.role,body.memberId,body.requestId),200,headers);}
+      catch(error){if(!error.status)throw error;return json({message:error.message},error.status,headers);}
+    }
+    if (url.pathname === '/api/membership/freeze/billing-preview' && request.method === 'POST') {
+      const identity=await getIdentity();
+      if(!identity || identity.account.role!=='MANAGER')return json({message:'הבדיקה זמינה למנהל בלבד.'},403,headers);
+      requirePaymentEnv(env);
+      const body=await request.json();
+      const state=await env.STATE_STORE.getClubState(identity.session.club_id);
+      try {return json(await previewFreezeBilling(state?.payload?.users?.find(u=>u.id===body.memberId),body.freezeId,(path,data)=>rivhitPost(path,data,env)),200,headers);}
+      catch(error){if(!error.status)throw error;return json({message:error.message},error.status,headers);}
     }
     if (url.pathname === '/api/state' && request.method === 'GET') {
       if (!env.STATE_STORE) return json({ message: 'Database is not configured' }, 503, headers);

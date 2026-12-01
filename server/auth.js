@@ -11,6 +11,8 @@ import { hasActiveWorkoutGymMembership } from '../shared/workout-gym-access.js';
 import { paidWorkoutPlanUntil } from '../shared/paid-workout-access.js';
 import { preserveExerciseWorkingValues } from '../shared/exercise-working-values.js';
 import { preserveTransferredFamilyHeads } from '../shared/family-payer-transfer.js';
+import {preserveFreezeFields} from '../shared/membership-freeze.js';
+import {membershipFrozenOn} from '../shared/freeze-access.js';
 
 const scrypt = promisify(scryptCallback);
 const sessionCookie = 'baly_session';
@@ -75,7 +77,7 @@ export const accountFromUser = async (clubId, user, password) => ({
   phone: normalizePhone(user.phone),
   passwordHash: await hashPassword(password),
   role: user.role,
-  profile: stripCredentials(user)
+  profile: stripCredentials(preserveFreezeFields(undefined,user))
 });
 
 export const ensureInitialManager = async (store, env) => {
@@ -208,6 +210,8 @@ const mergeOwnBooking = (currentItems = [], incomingItems = [], userId, user) =>
   const mergeList = key => {
     const currentList = Array.isArray(current[key]) ? current[key] : [];
     const incomingList = Array.isArray(incoming[key]) ? incoming[key] : [];
+      if(membershipFrozenOn(user,current.date) && incomingList.includes(userId) && !currentList.includes(userId))return currentList;
+      if(user?.cancellationEffectiveDate && current.date>=user.cancellationEffectiveDate && incomingList.includes(userId) && !currentList.includes(userId))return currentList;
     if (user && recurringSessionBlocked(user, current) && incomingList.includes(userId) && !currentList.includes(userId)) return currentList;
     if (isCancelledOccurrence(current) && incomingList.includes(userId) && !currentList.includes(userId)) return currentList;
     if (user && isYouthSession(current) && !fitsSessionAge(current, user) && incomingList.includes(userId) && !currentList.includes(userId)) return currentList;
@@ -255,6 +259,7 @@ const mergeOwnOpenGymBooking = (currentItems = [], incomingItems = [], userId, a
 export const mergePayloadForUser = (currentPayload, incomingPayload, userId, role) => {
   const current = sanitizePayload(currentPayload);
   const incoming = preserveExerciseWorkingValues(current, sanitizePayload(incomingPayload));
+  incoming.users = incoming.users.map(user => preserveFreezeFields(current.users.find(member=>member.id===user.id),user));
   // Approval tokens and consumed audit logs are only created by authenticated
   // exception endpoints, never by generic client state synchronization.
   incoming.coachArrivalApprovals = current.coachArrivalApprovals || [];
@@ -311,8 +316,7 @@ export const mergePayloadForUser = (currentPayload, incomingPayload, userId, rol
 
   const actor = current.users.find(user => user.id === userId);
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
-  const unpaid = (actor && paymentPending(actor)) || (actor?.membershipStatus === 'DEBT' && !actor?.offlinePaymentApproved)
-    || (actor?.isMembershipFrozen && (!actor.membershipFrozenUntil || actor.membershipFrozenUntil >= today));
+  const unpaid = (actor && paymentPending(actor)) || (actor?.membershipStatus === 'DEBT' && !actor?.offlinePaymentApproved);
   const medicalPending = Boolean(actor && (actor.healthDeclarationRequiresMedicalCertificate
     || Object.values(actor.healthDeclarationAnswers || {}).includes('YES')) && !actor.healthDeclarationMedicalCertificateApproved);
   const bookingBlocked = unpaid || medicalPending;
@@ -359,7 +363,7 @@ export const mergePayloadForUser = (currentPayload, incomingPayload, userId, rol
       ? { ...message, read: true }
       : message);
   // QR arrivals are server-authoritative: a forged log must not skip card debit.
-  const ownNewAttendance = bookingBlocked ? [] : (incoming.attendanceLogs || []).filter(log => log.traineeId === userId
+  const ownNewAttendance = bookingBlocked || membershipFrozenOn(actor,today) ? [] : (incoming.attendanceLogs || []).filter(log => log.traineeId === userId
     && !log.unscheduled && !String(log.id || '').startsWith('arrival-') && !String(log.targetId || '').startsWith('drop-in-'));
   const existingAttendanceIds = new Set((current.attendanceLogs || []).map(log => log.id));
   return {

@@ -13,6 +13,7 @@ import { AdminFamilyPayerTransfer } from './AdminFamilyPayerTransfer';
 import { hasFullPersonName } from '../../shared/person-name.js';
 import { AdminMembershipStatusEditor } from './AdminMembershipStatusEditor';
 import { AdminRecurringSync } from './AdminRecurringSync';
+import {MembershipFreezeStatus} from './MembershipFreezeStatus';
 import { AdminRecurringRequests } from './AdminRecurringRequests';
 import { RecurringFinanceStatus } from './RecurringFinanceStatus';
 import { AdminBulkRecurringRecovery } from './AdminBulkRecurringRecovery';
@@ -72,7 +73,7 @@ import {
 import { ClubCheckInBarcode } from './ClubCheckInBarcode';
 import { isYouthSession } from '../../shared/youth-session.js';
 import { FamilyCreditRecoveryControl } from './FamilyCreditRecoveryControl';
-import { createMembershipTerm, canUseAnnualFreeze, addCalendarMonths, toLocalIsoDate } from '../data/membershipPolicy';
+import { createMembershipTerm } from '../data/membershipPolicy';
 import { BILLING_PERIOD_OPTIONS, billingPeriodForPlan, priceUnitForBillingPeriod } from '../data/membershipBilling';
 import { cancelRivhitRecurring, refundRivhitPayment, updateRivhitRecurringAmount, reconcileRivhitPayment } from '../data/rivhitPayments';
 import { LandingImageManager } from './LandingImageManager';
@@ -1512,6 +1513,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <td data-label="סטטוס ותשלומים" className="p-3">
                           <div className="trainee-payment-status space-y-1">
                             <TraineeMembershipStatus user={u} />
+                            <MembershipFreezeStatus user={u} manager/>
                             <TraineePaymentSummary user={u} payments={payments} discounts={discountCodes} plans={settings.membershipPlans || DEFAULT_MEMBERSHIP_PLAN_CONFIGS} />
                           </div>
                         </td>
@@ -1524,18 +1526,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             <DeleteUserControl user={u} users={users} manager={activeUser} />
                             <AdminRecurringSync userId={u.id} />
                             <AdminRecurringRequests userId={u.id} />
-                            {u.membershipFreezeRequestedAt && <div className="w-full rounded-lg border p-2 text-sm">
-                              <p>בקשת הקפאה לחודש — {new Date(u.membershipFreezeRequestedAt).toLocaleDateString('he-IL')}</p>
-                              <button disabled={!canUseAnnualFreeze(u)} className="rounded border px-2 py-1" onClick={() => {
-                                if (!canUseAnnualFreeze(u) || !confirm('לאשר חודש הקפאה רצוף החל מהיום? ללא החזר כספי או הארכת תוקף אוטומטיים.')) return;
-                                const now = new Date();
-                                onUpdateUsers(users.map(member => member.id === u.id ? { ...member, membershipFreezeRequestedAt: undefined, membershipFreezeDecisionAt: now.toISOString(), isMembershipFrozen: true, membershipFreezeStartedAt: toLocalIsoDate(now), membershipFreezeUsedAt: toLocalIsoDate(now), membershipFrozenUntil: toLocalIsoDate(addCalendarMonths(now, 1)) } : member));
-                              }}>אישור הקפאה לחודש</button>
-                              <button className="rounded border px-2 py-1" onClick={() => {
-                                if (confirm('לדחות את בקשת ההקפאה?')) onUpdateUsers(users.map(member => member.id === u.id ? { ...member, membershipFreezeRequestedAt: undefined, membershipFreezeDecisionAt: new Date().toISOString() } : member));
-                              }}>דחיית בקשה</button>
-                              {!canUseAnnualFreeze(u) && <p>הקפאת השנה נוצלה או שהמנוי כבר מוקפא.</p>}
-                            </div>}
                             {(u.membershipStatus === MembershipStatus.DEBT || u.offlinePaymentApproved) && (
                               <button
                                 onClick={() => handlePayDebt(u)}
