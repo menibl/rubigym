@@ -1513,7 +1513,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <td data-label="סטטוס ותשלומים" className="p-3">
                           <div className="trainee-payment-status space-y-1">
                             <TraineeMembershipStatus user={u} />
-                            <MembershipFreezeStatus user={u} manager/>
+                            <MembershipFreezeStatus user={u} manager={activeUser.role===UserRole.MANAGER}/>
                             <TraineePaymentSummary user={u} payments={payments} discounts={discountCodes} plans={settings.membershipPlans || DEFAULT_MEMBERSHIP_PLAN_CONFIGS} />
                           </div>
                         </td>

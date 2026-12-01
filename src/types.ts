@@ -395,7 +395,13 @@ export interface User {
   membershipFreezes?: {
     id:string;requestId:string;startedAt:string;endsAtExclusive:string;createdAt:string;actorId:string;
     billingStatus:string;coverageExtensionMonths:number;fullMonthCreditEligible?:boolean;billingReason:string;
+    cancelledAt?:string;cancelledBy?:string;cancellationReason?:string;originalEndsAtExclusive?:string;
     plans:{membershipType:string;seriesId:string;orderId:string;monthlyAmount:number;combinedAmount:number;shared:boolean;paidUntil?:string;creditStatus:string}[];
+  }[];
+  membershipFreezeReversals?: {
+    id:string;requestId:string;freezeId:string;cancelledAt:string;cancelledOn:string;cancelledBy:string;reason:string;
+    kind:string;annualUsageRetained:boolean;billingStatus:string;originalStartedAt?:string;originalEndsAtExclusive?:string;
+    originalLegacy:{isMembershipFrozen:boolean;startedAt?:string;until?:string;requestedAt?:string};
   }[];
   membershipFreezeDecisionAt?: string;
   familyCombinedAmount?: number;

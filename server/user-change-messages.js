@@ -83,6 +83,14 @@ export const appendUserChangeMessages = (beforePayload = {}, afterPayload = {}, 
         if(existingMessages.some(m=>m.id===id))continue;
         messages.push({...messageFor(user,manager,membershipBillingMessage(afterPayload,user,event),timestamp,sequence++),id});
       }
+      for(const reversal of (user.membershipFreezeReversals || []).filter(item=>!(previous.membershipFreezeReversals || []).some(old=>old.id===item.id)))for(const manager of staff.filter(s=>s.role==='MANAGER')) {
+        const id=`msg-membership-unfreeze-${reversal.id}-${manager.id}`;
+        if(existingMessages.some(message=>message.id===id))continue;
+        const content=`${user.name} — ההקפאה בוטלה על ידי מנהל החל מ־${reversal.cancelledOn}. סיבה: ${reversal.reason}.\n`
+          +`בקשת התאמת הגבייה המקורית עבור הקפאה זו אינה הנחיה לביצוע לאחר הביטול. אם כבר הוחל ברווחית קיזוז, דחייה או שינוי סכום, יש לבדוק את החיובים בפועל ולעדכן ידנית בהתאם. אין להשיב אוטומטית סכום ישן או לפגוע ביתר בני המשפחה.\n`
+          +`לא שונו הוראות קבע, חיובים, קבלות או תוקף מנוי. החזרה להרשמה כפופה למנוי בתוקף וליתר תנאי הזכאות. ניצול ההקפאה השנתית לא אופס אוטומטית.`;
+        messages.push({...messageFor(user,manager,content,timestamp,sequence++),id});
+      }
     }
     let content = '';
     if (!previous) content = `עדכון מערכת: ${user.name} הצטרף/ה למועדון במסלול ${membershipName(user.membershipType)}.`;

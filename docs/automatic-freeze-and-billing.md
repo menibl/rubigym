@@ -11,6 +11,14 @@
 - Manager `POST /api/membership/freeze/billing-preview` reads only `RecurringSaleDetails`. Active instruction evidence is explicitly NOT proof of a successful charge. A debit, a credit, a refund, a provider extension and a future discount are never reported as applied.
 - No financial mutation scheduler or new charge is enabled. Membership/commitment expiry is not extended before the billing/coverage arrangement is verified; the extension is recorded as requested only.
 
+## Manager cancellation of a freeze (2026-12-02)
+- In Trainees, the freeze status panel offers **ביטול הקפאה — מנהל בלבד** for an active/scheduled freeze or a legacy freeze/request. A reason and explicit confirmation are required. Coaches, members and family payers cannot undo freezes. The authenticated same-club, same-origin POST `/api/membership/freeze/cancel` independently enforces manager role and canonical manager identity.
+- The command binds to the exact current freeze id (or a recomputed legacy flags snapshot), requires a durable request id, and uses optimistic state CAS. Duplicate clicks/retries create one reversal and one detailed manager notice; stale targets cannot cancel a different/new freeze. Generic stale saves/new registrations cannot forge or erase the journal or reapply a cleared legacy request.
+- Original history is retained with actor/time/reason and original bounds in a server-owned reversal record. The freeze's effective exclusive end is shortened to the cancellation's club date. For a scheduled freeze cancelled before it starts, this produces an empty interval; even the previous app image's date guards then cannot re-block the original month. Past attendance/bookings are never erased. Earlier frozen dates remain historical.
+- Only the selected member's freeze blocking ends. Membership/medical/debt/cancellation eligibility checks still apply. Receipts, mandate amounts/tokens, membership expiry, other family members and the annual freeze-used date are not changed. Annual usage is deliberately NOT automatically refunded by undo.
+- The cancelled original billing estimate/extension request is no longer shown as actionable. A deduplicated manager chat notice warns that any already-applied discount, deferral or provider amount change must be checked manually. No automatic restoration of an old family total, credit, refund, charge or provider update occurs. Cancelled freezes are excluded from new overlapping billing estimates and their old billing preview is rejected before any provider call.
+- Additive JSON fields only; no DB migration or automatic data conversion. Unchanged previous fields/shortened interval keep rollback readable. Legacy pending requests still need explicit manager action; no live freeze is cancelled by deployment.
+
 ## Provider verification and remaining prerequisite
 Official contracts reviewed 2026-12-01:
 - https://rivhit-api.readme.io/reference/post_api-paymentpagerequest-svc-recurringsaleupdate

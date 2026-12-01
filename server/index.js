@@ -66,7 +66,7 @@ import { updateExerciseWorkingValues } from '../shared/exercise-working-values.j
 import { sameProviderPayment } from '../shared/payment-ledger.js';
 import { financeSyncTasks } from './finance-reconciliation.js';
 import {recordRecurringHistoryIssue,clearVerifiedHistoryIssue} from './recurring-history-issue.js';
-import {saveMembershipFreeze,saveMembershipCancellation,previewFreezeBilling} from './membership-freeze.js';
+import {saveMembershipFreeze,saveMembershipCancellation,saveFreezeCancellation,previewFreezeBilling} from './membership-freeze.js';
 import {preserveFreezeFields} from '../shared/membership-freeze.js';
 import {membershipFrozenOn} from '../shared/freeze-access.js';
 
@@ -2784,6 +2784,14 @@ const handleApi = async (request, env, url) => {
       if(!identity)return json({message:'Unauthorized'},401,headers);
       const body=await request.json();
       try {return json(await saveMembershipCancellation(env.STATE_STORE,identity.session.club_id,identity.account.user_id,identity.account.role,body.memberId,body.requestId),200,headers);}
+      catch(error){if(!error.status)throw error;return json({message:error.message},error.status,headers);}
+    }
+    if (url.pathname === '/api/membership/freeze/cancel' && request.method === 'POST') {
+      const identity=await getIdentity();
+      if(!identity)return json({message:'נדרשת כניסה מחדש.'},401,headers);
+      if(identity.account.role!=='MANAGER' || identity.session.club_id!==clubId || origin!==url.origin)return json({message:'ביטול הקפאה זמין למנהל מאתר המועדון בלבד.'},403,headers);
+      const body=await request.json();
+      try{return json(await saveFreezeCancellation(env.STATE_STORE,clubId,identity.account.user_id,identity.account.role,body.memberId,body.freezeId,body.requestId,body.reason),200,headers);}
       catch(error){if(!error.status)throw error;return json({message:error.message},error.status,headers);}
     }
     if (url.pathname === '/api/membership/freeze/billing-preview' && request.method === 'POST') {
