@@ -3,8 +3,8 @@
 This is preparation, **not production automation or a verified Rivhit adapter**.
 The Pages build alone publishes `billing-sandbox.html`, a separate mobile-friendly
 fixture screen. It never loads club state, credentials, cards, actual receipts,
-real freeze requests, the real manager chat, or an SMS client. All messages are
-explicitly simulation-only and addressed to a fictional manager. The normal
+real freeze requests, the real manager/member chat, or an SMS client. All messages
+are explicitly simulation-only and addressed to fictional recipients. The normal
 application and server entrypoints do not import this simulator. No env switch
 can make it write to Rivhit: there is no network adapter.
 
@@ -58,6 +58,29 @@ The relative scheduling panel is independent of member billing allocations and
 uses `baly-fictional-relative-schedule-v1`. For manual testing, reset to 1/1/2027,
 choose day/offset, run, repeat, reload and run again. Only one shift is recorded.
 Reset and test day 14 / -1 separately. End date changes are explicit opt-in.
+
+## Member and manager freeze billing notices
+
+The fictional member first receives a pending notice: requesting a freeze is not
+confirmation that a debit will be skipped or reduced. Only after exact mock
+read-back does the journal issue a deduplicated confirmed notice to the invoice
+payer and manager, showing the skipped/reduced debit's actual stored day and the
+planned next payment date/amount. A personal paid December example says Jan 1 is
+skipped and Feb 1 is planned at 450 ILS. A combined family says Jan 1 is 702 ILS,
+with Feb 1 planned at 1,152 ILS. If another member cancels, the forecast instead
+uses the remaining allocations (e.g. 422 then 872), not a blind original total.
+
+Future restoration is described as planned according to current active members,
+not as an already-applied future provider change or a receipt for money collected.
+If the future allocation is unknown or the term ends first, no normal resumption
+date/amount is promised. Pending/rejected/ambiguous updates remain unconfirmed.
+Lost-response reconciliation sends each recipient the confirmation once only.
+
+The fixture page separates member notices and manager chat. Only the fictional
+invoice payer and manager receive the family total; a dependent receives their
+own share and dates, not anyone else's prices. Other siblings receive no notice.
+Messages never go to real club users, production chat or SMS. Older fixture
+snapshots without a known invoice payer reset rather than guessing recipients.
 
 Run: `node --test server/membership-billing-sandbox.test.js`.
 

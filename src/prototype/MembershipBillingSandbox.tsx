@@ -8,7 +8,7 @@ const fresh = () => createMembershipBillingSandbox('family',true);
 const load = () => {
   try {
     const saved = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
-    if(saved?.version==='membership-billing-sandbox-v1' && saved.fixtureOnly===true && saved.provider?.kind==='IN_MEMORY_MOCK' && saved.provider.nextChargeDate && saved.provider.recurringDay)return saved as ReturnType<typeof fresh>;
+    if(saved?.version==='membership-billing-sandbox-v1' && saved.fixtureOnly===true && saved.payerId && saved.provider?.kind==='IN_MEMORY_MOCK' && saved.provider.nextChargeDate && saved.provider.recurringDay)return saved as ReturnType<typeof fresh>;
   }catch{/* Damaged fictional storage never falls back to application data. */}
   return fresh();
 };
@@ -19,6 +19,10 @@ export function MembershipBillingSandbox(){
   const [kind,setKind]=useState(()=>state.members.length>1 ? 'family':'individual');
   const [paid,setPaid]=useState(()=>state.evidence[0]?.status==='PAID');
   const [error,setError]=useState('');
+  const [noticeMemberId,setNoticeMemberId]=useState('fixture-a');
+  const noticeMember=state.members.find(member=>member.id===noticeMemberId) || state.members[0];
+  const memberMessages=state.messages.filter(message=>message.receiverRole==='TRAINEE' && message.receiverId===noticeMember.id);
+  const managerMessages=state.messages.filter(message=>message.receiverRole==='MANAGER');
   const change=(action:()=>ReturnType<typeof fresh>)=>{
     try{
       const next=action();setState(next);setError('');
@@ -55,8 +59,13 @@ export function MembershipBillingSandbox(){
       <h3>{debit.month} — {money(debit.amountCents)} — {debit.status==='MOCK_PAID' ? 'תשלום מדומה':debit.status==='SKIPPED' ? 'דילוג מדומה ללא חיוב':'הוראת דמה מבוטלת'}</h3>
       {debit.allocations.map(part=><p key={part.memberId}>{state.members.find(member=>member.id===part.memberId)?.name}: {money(part.amountCents)}</p>)}
     </article>)}</section>
+    <section aria-label="הודעות למתאמן מדומה"><h2>הודעות למתאמן — הדמיה</h2>
+      <div className="sandbox-controls"><label>צפייה בהודעות מתאמן<select value={noticeMember.id} onChange={event=>setNoticeMemberId(event.target.value)}>{state.members.map(member=><option key={member.id} value={member.id}>{member.name}{member.id===state.payerId ? ' — משלם ראשי':''}</option>)}</select></label></div>
+      <p>היסטוריית הודעות דמה בלבד. אישור דילוג או הפחתה מופיע רק אחרי אימות עדכון הספק; סכום משפחתי מלא מוצג רק למשלם הראשי ולמנהל.</p>
+      <div role="log" aria-label="הודעות מתאמן מדומות" aria-live="polite">{memberMessages.length===0 ? <p>אין הודעות למתאמן בבחירה זו.</p>:memberMessages.map(message=><article key={message.id}>{message.content}</article>)}</div>
+    </section>
     <section aria-label="צ׳אט מנהל מדומה"><h2>צ׳אט מנהל — הדמיה</h2><p>ההודעות מופיעות כאן בלבד, לא בצ׳אט האמיתי ולא ב־SMS.</p>
-      <div role="log" aria-live="polite">{state.messages.length===0 ? <p>הודעות יוצגו לאחר בחירת הקפאה או ביטול.</p>:state.messages.map(message=><article key={message.id}>{message.content}</article>)}</div>
+      <div role="log" aria-label="הודעות מנהל מדומות" aria-live="polite">{managerMessages.length===0 ? <p>הודעות יוצגו לאחר בחירת הקפאה או ביטול.</p>:managerMessages.map(message=><article key={message.id}>{message.content}</article>)}</div>
     </section>
     <RecurringScheduleSandbox/>
   </main>;
