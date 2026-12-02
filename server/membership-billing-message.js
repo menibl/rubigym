@@ -26,7 +26,7 @@ export function membershipBillingMessage(payload,user,event) {
     lines.push(`הוראה ${seriesId}; מסלולים: ${group.types.map(type=>names[type] || type).join(', ')}. חלק המתאמן לאחר הנחות: ${money(group.own)} לחודש; סכום ההוראה הקיים: ${money(group.base)}.`);
     if(!matched){lines.push('לא ניתן לחשב סכום חדש מאומת: חסר או לא תואם פירוט המשתתפים בהוראה. נדרשת בדיקת מנהל; אין להניח שכל החיוב שייך למתאמן.');continue;}
     const affected=allocations.filter(a=>a.member.id===user.id || a.member.cancellationEffectiveDate && a.member.cancellationEffectiveDate<=date
-      || (a.member.membershipFreezes || []).some(f=>f.startedAt<=date && date<f.endsAtExclusive));
+      || (a.member.membershipFreezes || []).some(f=>!f.cancelledAt && f.startedAt<=date && date<f.endsAtExclusive));
     const remaining=Math.max(0,cents(group.base)-affected.reduce((sum,a)=>sum+cents(a.amount),0))/100;
     lines.push(`נדרש טיפול מנהל מול רווחית: סכום חודשי מוצע ${money(remaining)} במקום ${money(group.base)}, לפי תמונת המצב במועד הבקשה (כולל הקפאות וביטולים חופפים; כל חלק נספר פעם אחת).`);
     if(remaining===0)lines.push('סכום מוצע 0 פירושו דחיית/הפסקת גבייה לתקופה הרלוונטית — לא יצירת עסקת אפס או ביטול אוטומטי של הוראה משותפת.');

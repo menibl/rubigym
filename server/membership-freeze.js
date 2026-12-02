@@ -1,4 +1,4 @@
-import {freezeMember,requestMembershipCancellation} from '../shared/membership-freeze.js';
+import {freezeMember,requestMembershipCancellation,cancelMemberFreeze} from '../shared/membership-freeze.js';
 import {appendUserChangeMessages} from './user-change-messages.js';
 
 export async function saveMembershipFreeze(store,clubId,actorId,role,memberId,requestId,now=new Date(),month) {
@@ -29,10 +29,25 @@ export async function saveMembershipCancellation(store,clubId,actorId,role,membe
   throw Object.assign(new Error('נתוני המנוי השתנו. יש לרענן ולנסות שוב.'),{status:409});
 }
 
+export async function saveFreezeCancellation(store,clubId,actorId,role,memberId,freezeId,requestId,reason,now=new Date()) {
+  if(role!=='MANAGER')throw Object.assign(new Error('ביטול הקפאה זמין למנהל בלבד.'),{status:403});
+  for(let attempt=0;attempt<5;attempt++) {
+    const state=await store.getClubState(clubId);
+    if(!state)throw Object.assign(new Error('נתוני המועדון אינם זמינים.'),{status:503});
+    const result=cancelMemberFreeze(state.payload,actorId,role,memberId,freezeId,requestId,reason,now);
+    if(result.unchanged)return {reversal:result.reversal};
+    const payload=appendUserChangeMessages(state.payload,result.payload,now);
+    const saved=await store.putClubState(clubId,payload,state.revision);
+    if(!saved.conflict)return {reversal:result.reversal};
+  }
+  throw Object.assign(new Error('נתוני המנוי השתנו. יש לרענן ולנסות שוב.'),{status:409});
+}
+
 // Only the details endpoint is accepted. No create/update/cancel/charge call.
 export async function previewFreezeBilling(user,freezeId,readDetails) {
   const freeze=user?.membershipFreezes?.find(f=>f.id===freezeId);
   if(!freeze)throw Object.assign(new Error('לא נמצאה הקפאה.'),{status:404});
+  if(freeze.cancelledAt)throw Object.assign(new Error('ההקפאה בוטלה. אין להחיל את חישוב הקיזוז המקורי שלה; נדרשת בדיקת מנהל.'),{status:409});
   const plans=[];
   for(const plan of freeze.plans) {
     let verified=false;
