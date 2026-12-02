@@ -347,7 +347,9 @@ const normalizeFamilyPlans = (plans, catalog) => {
 
 const resolvePurchase = (body, catalog = [], availableDiscountCodes = []) => {
   if (body.individualSelections !== undefined) {
-    if (!['PRIMARY', 'ADDON'].includes(body.mode) || !Array.isArray(body.individualSelections) || body.individualSelections.length < 2 || body.individualSelections.length > 21
+    // Chat checkout uses the same basket shape for a single plan and additions.
+    // Keep server-owned pricing/validation even when there is just one line.
+    if (!['PRIMARY', 'ADDON'].includes(body.mode) || !Array.isArray(body.individualSelections) || body.individualSelections.length < 1 || body.individualSelections.length > 21
       || body.individualSelections[0]?.membershipType !== body.membershipType) throw new Error('INVALID_MEMBERSHIP');
     const [primary, ...additions] = body.individualSelections;
     const familyMemberPlans = normalizeFamilyPlans([{ ...primary, memberId: body.userId, additionalPlans: additions }], catalog);
