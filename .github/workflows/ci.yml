@@ -83,7 +83,7 @@ jobs:
         run: pnpm run lint
 
       - name: Test isolated conversation prototype
-        run: pnpm exec tsx --test src/prototype/model.test.ts src/prototype/Conversation.test.tsx src/prototype/integration.test.ts src/prototype/demoAccount.test.ts src/prototype/stagingLogic.test.tsx src/prototype/familyAccountModel.test.tsx src/prototype/familyPlanSteps.test.tsx src/prototype/originalRuntime.test.tsx src/prototype/productionChat.test.ts src/prototype/membershipPresentation.test.tsx
+        run: pnpm exec tsx --test src/prototype/model.test.ts src/prototype/Conversation.test.tsx src/prototype/integration.test.ts src/prototype/demoAccount.test.ts src/prototype/stagingLogic.test.tsx src/prototype/familyAccountModel.test.tsx src/prototype/familyPlanSteps.test.tsx src/prototype/originalRuntime.test.tsx src/prototype/productionChat.test.ts src/prototype/membershipPresentation.test.tsx src/prototype/membershipBillingSandbox.test.tsx
 
       - name: Test original chat client over isolated HTTP and PostgreSQL with fake providers
         run: node scripts/test-chat-original-runtime.mjs 55439 --isolated-postgres --production-csp
