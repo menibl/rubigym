@@ -2,6 +2,7 @@
 // accepted. No fetch, timers, environment, application store or provider secrets.
 // MOCK_* commands describe desired per-installment semantics, not Rivhit APIs.
 import {relativeSandboxChargeDate} from './recurring-schedule-sandbox.js';
+import {appendPendingFreezeBillingNotices,appendConfirmedFreezeBillingNotices} from './freeze-billing-sandbox-notices.js';
 const VERSION = 'membership-billing-sandbox-v1';
 const copy = value => structuredClone(value);
 const monthPattern = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -26,7 +27,7 @@ export function createMembershipBillingSandbox(kind = 'family', alreadyPaid = tr
   const members = [{id: 'fixture-a', name: 'מתאמן א׳ לדוגמה', amountCents: 45000},
     ...(kind === 'family' ? [{id: 'fixture-b', name: 'מתאמן ב׳ לדוגמה', amountCents: 28000}, {id: 'fixture-c', name: 'מתאמן ג׳ לדוגמה', amountCents: 42200}] : [])];
   const amountCents = members.reduce((sum, member) => sum + member.amountCents, 0);
-  return {version: VERSION, fixtureOnly: true, seriesId: 'fixture-series', nextMonth: alreadyPaid ? '2027-01' : '2026-12',
+  return {version: VERSION, fixtureOnly: true, seriesId: 'fixture-series', payerId:'fixture-a', nextMonth: alreadyPaid ? '2027-01' : '2026-12',
     termEndMonth: '2027-11', members, baseAmountCents: amountCents,
     evidence: [{id: 'fixture-december-proof', month: '2026-12', status: alreadyPaid ? 'PAID' : 'NOT_COLLECTED',
       verified: true, isMock: true, allocations: members.map(member => ({memberId: member.id, amountCents: member.amountCents})),
@@ -66,7 +67,7 @@ export function requestSandboxFreeze(input, memberId, month, requestId) {
   notify(state, `freeze:${requestId}`, `${member.name}: הקפאת ${month}. ${known
     ? `${proof.status === 'PAID' ? 'החודש כבר שולם; קיזוז' : 'לא נגבה; הפחתה'} של ${money(member.amountCents)} מתוכנן ל־${settlementMonth}.`
     : 'אין ראיה מספקת לתשלום או לאי־גבייה; נדרשת בדיקה ולא מתוכנן קיזוז.'} לא שונתה הוראה אמיתית.`);
-  return state;
+  return appendPendingFreezeBillingNotices(state);
 }
 
 export function requestSandboxCancellation(input, memberId, effectiveDate, requestId) {
@@ -127,7 +128,7 @@ export function runSandboxBilling(input, {loseResponse = false, reject = false} 
   catch (error) {
     state.review = error.message;
     notify(state, `review:${state.nextMonth}:${error.message}`, `התאמת ${state.nextMonth} לא בוצעה: ${error.message}. נדרשת בדיקת מנהל.`);
-    return state;
+    return appendPendingFreezeBillingNotices(state,state.review);
   }
   const lastConfirmed = [...state.commands].reverse().find(command => command.stage === 'CONFIRMED');
   const expectedAmount = lastConfirmed?.providerAmountAfter ?? lastConfirmed?.amountCents ?? state.baseAmountCents;
@@ -135,23 +136,24 @@ export function runSandboxBilling(input, {loseResponse = false, reject = false} 
   if (command && JSON.stringify(command.plan) !== JSON.stringify(plan)) {
     state.review = 'PLAN_CHANGED_REVIEW_REQUIRED';
     notify(state, `changed:${plan.id}`, 'הבחירה השתנתה לאחר הכנת העדכון. לא נשלחה פעולה נוספת; נדרשת בדיקת מנהל.');
-    return state;
+    return appendPendingFreezeBillingNotices(state,state.review);
   }
   if (!command) {
     if (state.provider.amountCents !== expectedAmount || !state.provider.active) {
       state.review = 'PROVIDER_CHANGED_REVIEW_REQUIRED';
       notify(state, `provider:${plan.id}`, 'מצב ההוראה המדומה השתנה מחוץ למנגנון. לא נדרס השינוי; נדרשת בדיקה.');
-      return state;
+      return appendPendingFreezeBillingNotices(state,state.review);
     }
     if(!state.provider.nextChargeDate?.startsWith(`${plan.month}-`)) {
       state.review='PROVIDER_DATE_REVIEW_REQUIRED';
       notify(state,`date:${plan.id}`,'מועד הספק אינו תואם למחזור המתוכנן. לא בוצעה הזזה או התאמת סכום.');
-      return state;
+      return appendPendingFreezeBillingNotices(state,state.review);
     }
     const skip = plan.operation === 'MOCK_SKIP_INSTALLMENT';
     command = {id: plan.id, plan, amountCents: plan.amountCents, stage: 'DISPATCHED', beforeAmountCents: state.provider.amountCents,
       providerAmountAfter:skip ? state.provider.amountCents:plan.amountCents,
       beforeNextChargeDate:state.provider.nextChargeDate,
+      returnChargeDate:relativeSandboxChargeDate(state.provider.nextChargeDate,state.provider.recurringDay,1),
       afterNextChargeDate:skip ? relativeSandboxChargeDate(state.provider.nextChargeDate,state.provider.recurringDay,1):state.provider.nextChargeDate,
       scheduleFields:skip ? {RecurringDay:state.provider.recurringDay,RecurringOffset:1}:null};
     state.commands.push(command);
@@ -159,7 +161,7 @@ export function runSandboxBilling(input, {loseResponse = false, reject = false} 
       command.stage = 'REJECTED';
       state.review = 'MOCK_PROVIDER_REJECTED';
       notify(state, `rejected:${plan.id}`, 'הספק המדומה דחה את העדכון; אין אישור לשינוי ולא בוצע ניסיון חיוב.');
-      return state;
+      return appendPendingFreezeBillingNotices(state,state.review);
     }
     state.provider.writeCount++;
     state.provider.commands.push(copy(plan));
@@ -170,7 +172,7 @@ export function runSandboxBilling(input, {loseResponse = false, reject = false} 
     if (loseResponse) {
       state.review = 'AWAITING_READBACK';
       notify(state, `pending:${plan.id}`, 'תשובת העדכון אבדה. ממתינים לאימות מצב, ללא שליחת העדכון שוב.');
-      return state;
+      return appendPendingFreezeBillingNotices(state,state.review);
     }
   }
   if (command.stage === 'REJECTED') return state;
@@ -180,10 +182,17 @@ export function runSandboxBilling(input, {loseResponse = false, reject = false} 
     || state.provider.active !== (plan.operation !== 'MOCK_CANCEL_SERIES')) {
     state.review = 'READBACK_REVIEW_REQUIRED';
     notify(state, `unconfirmed:${plan.id}`, 'לא ניתן לאמת שהעדכון נקלט במדויק. לא שודר עדכון נוסף ולא אושר קיזוז.');
-    return state;
+    return appendPendingFreezeBillingNotices(state,state.review);
   }
   command.stage = 'CONFIRMED';
   state.review = null;
+  let nextPlan;
+  try{
+    const nextState=copy(state);
+    for(const freeze of nextState.freezes)if(plan.appliedCredits.includes(freeze.id))freeze.consumedBy=plan.id;
+    nextPlan=planSandboxInstallment(nextState,plan.restoreNotBeforeMonth);
+  }catch{/* Do not promise a normal restoration when the future allocation is uncertain. */}
+  appendConfirmedFreezeBillingNotices(state,command,nextPlan);
   notify(state, `confirmed:${plan.id}`, `עדכון מדומה אומת עבור ${plan.month}: ${money(plan.amountCents)} במקום ${money(command.beforeAmountCents)}. ${plan.operation === 'MOCK_CANCEL_SERIES'
     ? 'כל חלקי ההוראה בוטלו; הוראת הדמה נעצרה.' : `בחודש ${plan.restoreNotBeforeMonth} הסכום יחושב מחדש לפי החלקים הפעילים, בלי להחזיר חלק שבוטל.`} אין אישור לחיוב בפועל ואין שינוי ברווחית.`);
   return state;

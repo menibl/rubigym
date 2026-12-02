@@ -56,6 +56,19 @@ test('saved uncertain mock write renders manager warning and can resume without 
   }finally{globals.sessionStorage=previous;}
 });
 
+test('confirmed freeze billing screen separates member notice and manager chat with exact planned dates',()=>{
+  const globals=globalThis as Record<string,unknown>,previous=globals.sessionStorage;
+  const fixture=runSandboxBilling(requestSandboxFreeze(createMembershipBillingSandbox('individual'),'fixture-a','2026-12','fixture-request'));
+  globals.sessionStorage={getItem:(key:string)=>key==='baly-fictional-billing-sandbox-v1' ? JSON.stringify(fixture):null};
+  try{
+    const markup=renderToStaticMarkup(<MembershipBillingSandbox/>);
+    for(const text of ['הודעות למתאמן — הדמיה','הודעות מתאמן מדומות','הודעות מנהל מדומות','התשלום המתוכנן לתאריך 01/01/2027 לא יתקיים','מתוכננת לתאריך 01/02/2027 בסכום ₪450.00'])assert.ok(markup.includes(text),text);
+    assert.match(markup,/צפייה בהודעות מתאמן/);
+    assert.equal(fixture.messages.filter(message=>message.kind==='FREEZE_BILLING_CONFIRMED' && message.receiverRole==='TRAINEE').length,1);
+    assert.equal(fixture.messages.filter(message=>message.kind==='FREEZE_BILLING_CONFIRMED' && message.receiverRole==='MANAGER').length,1);
+  }finally{globals.sessionStorage=previous;}
+});
+
 test('test page cannot enter production entrypoints or issue API/payment/SMS requests',()=>{
   const source=readFileSync(new URL('MembershipBillingSandbox.tsx',import.meta.url),'utf8');
   assert.doesNotMatch(source,/\bfetch\s*\(|rivhitPayments|clubServer|sendSms|localStorage/);

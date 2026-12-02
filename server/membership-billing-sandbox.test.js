@@ -12,7 +12,7 @@ test('paid family freeze reduces next month once, then restores only active memb
   assert.equal(prepared.nextMonth,'2027-01');assert.equal(prepared.provider.amountCents,70200);
   assert.deepEqual(plan(prepared).allocations.map(item=>item.amountCents),[0,28000,42200]);
   assert.equal(prepared.messages.filter(item=>item.id.startsWith('confirmed:')).length,1);
-  assert.equal(prepared.messages.every(item=>item.receiverRole==='MANAGER' && item.simulation),true);
+  assert.equal(prepared.messages.every(item=>['MANAGER','TRAINEE'].includes(item.receiverRole) && item.simulation),true);
   const afterJanuary=advance(prepared);assert.ok(afterJanuary.freezes[0].consumedBy);
   const february=run(afterJanuary);assert.equal(february.provider.amountCents,115200);
   const final=advance(february);assert.equal(final.debits.length,2);assert.equal(final.debits[0].amountCents,70200);assert.equal(final.debits[1].amountCents,115200);
