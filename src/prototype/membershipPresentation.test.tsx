@@ -4,6 +4,38 @@ import {build} from 'esbuild';
 import {resolve} from 'node:path';
 import {readFileSync} from 'node:fs';
 
+test('connected purchase ends at review, including a saved obsolete fourth step',async()=>{
+  const source=`import React from 'react';import {renderToStaticMarkup} from 'react-dom/server';
+    import {chatQuestionGroups,StagingChatForm} from './src/prototype/StagingLogicChat';
+    import {MembershipHelp} from './src/prototype/MembershipHelp';
+    function fields(connected){return [<fieldset key="extras">extras</fieldset>,<label key="discount">discount<input/></label>,<MembershipHelp key="help" label="security">security</MembershipHelp>,connected && <section key="review" aria-label="checkout review"><button type="button">continue securely</button></section>,<button key="submit" hidden={connected} style={connected ? {display:'none'}:undefined} type="submit">original payment</button>];}
+    export const groups=connected=>chatQuestionGroups(fields(connected)).map(g=>g.map(n=>n.type==='button' ? {submit:n.props.type,hidden:n.props.hidden}:n.type==='section' ? 'review':'field'));
+    export const markup=()=>renderToStaticMarkup(<StagingChatForm flowKey="purchase:annual">{fields(true)}</StagingChatForm>);
+    export const hiddenInput=()=>chatQuestionGroups([<input key="id" type="hidden" value="member" readOnly/>,<button key="s" type="submit">save</button>]).flat().some(n=>n.type==='input');`;
+  const result=await build({stdin:{contents:source,loader:'tsx',resolveDir:process.cwd()},bundle:true,write:false,platform:'node',format:'esm',
+    banner:{js:`import {createRequire} from 'node:module';const require=createRequire(${JSON.stringify(resolve('package.json'))});`},
+    define:{__CONVERSATION_PROTOTYPE__:'false',__CHAT_ORIGINAL_TEST__:'false',__PRODUCTION_CHAT__:'true','import.meta.env':JSON.stringify({VITE_APP_MODE:'server'}),'process.env.NODE_ENV':'"production"'}});
+  const globals=globalThis as Record<string,unknown>;
+  const previous={window:globals.window,sessionStorage:globals.sessionStorage};
+  globals.window={location:{hostname:'fixture.invalid',origin:'https://fixture.invalid',search:''}};
+  try{
+    const fixture=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].contents).toString('base64'));
+    assert.deepEqual(fixture.groups(true),[['field'],['field','field'],['review']]);
+    assert.deepEqual(fixture.groups(false).at(-1),[{submit:'submit',hidden:false}],'original checkout retains its real submit');
+    assert.equal(fixture.hiddenInput(),true,'hidden form data is preserved');
+    for(const savedStep of [2,3,99]){
+      globals.sessionStorage={getItem:()=>String(savedStep)};
+      const markup=fixture.markup();
+      assert.match(markup,/שלב 3 מתוך 3/);
+      assert.match(markup,/data-chat-final-step="true"/);
+      assert.match(markup,/checkout review/);
+      assert.match(markup,/continue securely/);
+      assert.doesNotMatch(markup,/original payment|ממשיכים ←/);
+      assert.match(markup,/חזרה לשאלה הקודמת/);
+    }
+  }finally{globals.window=previous.window;globals.sessionStorage=previous.sessionStorage;}
+});
+
 test('public staging also ignores a retired interface bookmark',async()=>{
   const globals=globalThis as Record<string,unknown>;
   const previous=globals.window;
