@@ -1,5 +1,6 @@
 import React, {useState} from 'react';
 import {createMembershipBillingSandbox, requestSandboxFreeze, requestSandboxCancellation, runSandboxBilling, advanceSandboxInstallment} from '../../shared/membership-billing-sandbox.js';
+import {RecurringScheduleSandbox} from './RecurringScheduleSandbox';
 
 const money = (amount:number) => `₪${(amount/100).toFixed(2)}`;
 const storageKey = 'baly-fictional-billing-sandbox-v1';
@@ -7,7 +8,7 @@ const fresh = () => createMembershipBillingSandbox('family',true);
 const load = () => {
   try {
     const saved = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
-    if(saved?.version==='membership-billing-sandbox-v1' && saved.fixtureOnly===true && saved.provider?.kind==='IN_MEMORY_MOCK')return saved as ReturnType<typeof fresh>;
+    if(saved?.version==='membership-billing-sandbox-v1' && saved.fixtureOnly===true && saved.provider?.kind==='IN_MEMORY_MOCK' && saved.provider.nextChargeDate && saved.provider.recurringDay)return saved as ReturnType<typeof fresh>;
   }catch{/* Damaged fictional storage never falls back to application data. */}
   return fresh();
 };
@@ -38,6 +39,7 @@ export function MembershipBillingSandbox(){
       <button type="button" onClick={()=>change(()=>requestSandboxCancellation(state,memberId,'2027-01-01',`cancel-${memberId}-january`))}>ביטול מ־1/1/2027 לאחר הודעה מוקדמת</button>
     </div><p>אם דצמבר שולם — הקיזוז בינואר; אם אומת שלא נגבה — ההפחתה בדצמבר. אפשר להוסיף פעולות לכמה בני משפחה לפני הרצת ההתאמה.</p></section>
     <section aria-label="הפעלת שעון הבדיקה"><h2>מחזור הבא לבדיקה: {state.nextMonth}</h2><strong>סכום הוראת הדמה כעת: {money(state.provider.amountCents)}</strong>
+      <p>מועד החיוב הבא אצל ספק הדמה: {state.provider.nextChargeDate}. כשכל החיוב מקוזז, מזיזים את המועד בחודש ולא שולחים סכום אפס.</p>
       <div className="sandbox-controls">
         <button type="button" onClick={()=>change(()=>runSandboxBilling(state))}>הרצת התאמה ואימות מול ספק מדומה</button>
         <button type="button" onClick={()=>change(()=>runSandboxBilling(state,{loseResponse:true}))}>דימוי עדכון שנקלט אך תשובתו אבדה</button>
@@ -56,5 +58,6 @@ export function MembershipBillingSandbox(){
     <section aria-label="צ׳אט מנהל מדומה"><h2>צ׳אט מנהל — הדמיה</h2><p>ההודעות מופיעות כאן בלבד, לא בצ׳אט האמיתי ולא ב־SMS.</p>
       <div role="log" aria-live="polite">{state.messages.length===0 ? <p>הודעות יוצגו לאחר בחירת הקפאה או ביטול.</p>:state.messages.map(message=><article key={message.id}>{message.content}</article>)}</div>
     </section>
+    <RecurringScheduleSandbox/>
   </main>;
 }

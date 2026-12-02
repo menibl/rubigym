@@ -14,7 +14,10 @@ can make it write to Rivhit: there is no network adapter.
 - A verified paid December allocation yields exactly one credit against January;
   a verified NOT_COLLECTED December allocation reduces December, not January too.
 - A zero remainder means MOCK_SKIP_INSTALLMENT, not a zero sale or cancelling the
-  shared series. All-cancelled allocations mean MOCK_CANCEL_SERIES.
+  shared series. It keeps the nonzero instruction amount and moves the fictional
+  provider next date by one month with the existing day. A positive partial-family
+  remainder does not move any member's next date. All-cancelled allocations mean
+  MOCK_CANCEL_SERIES.
 - Cancellation is applied at its supplied post-notice first-of-month effective
   date. Mid-period dates require review; this does not change production policy.
 - February restoration is recalculated from still-active member allocations,
@@ -29,7 +32,32 @@ can make it write to Rivhit: there is no network adapter.
   or unprovable writes are not automatically replayed. Messages are deduplicated.
 - The explicit “complete simulated cycle” button is a test clock, not a live
   scheduler. It records one fictional monthly outcome and advances the month.
-  Session storage is isolated under `baly-fictional-billing-sandbox-v1`.
+  Session storage is isolated under `baly-fictional-billing-sandbox-v1`. Older
+  fictional snapshots without an explicit provider date are reset, not guessed.
+
+## Relative schedule clarification (operator, 2026-12-02)
+
+The operator confirmed that the day and month offset are applied to the next debit
+already stored at the provider, NOT today's date. From 2027-01-01, day 1 / offset +1
+gives 2027-02-01; day 14 / offset -1 gives 2026-12-14. A separate fixture section
+exercises RecurringDay, RecurringOffset and optional EndDate-shaped fields, while
+keeping its payment count unchanged. EndDate is the instruction end, not a new
+payment or authorization to extend everyone's coverage. No live serialization or
+network adapter is supplied. The clarification is modeled, not proof of actual
+provider skip/catch-up behavior or response semantics.
+
+Each relative operation stores its original provider date, target and request ID
+before dispatch. Repeating that ID never computes another offset from the moved
+date. Unknown outcomes are read back, not replayed. A pending relative operation
+blocks another change; changed inputs cannot reuse its ID. Explicit later actions
+use a fresh ID and the newly stored provider next date. Mock read-back checks the
+date, day, end, configured count and revision. Its command proof is fictional;
+it must not be assumed to exist in a real Rivhit response.
+
+The relative scheduling panel is independent of member billing allocations and
+uses `baly-fictional-relative-schedule-v1`. For manual testing, reset to 1/1/2027,
+choose day/offset, run, repeat, reload and run again. Only one shift is recorded.
+Reset and test day 14 / -1 separately. End date changes are explicit opt-in.
 
 Run: `node --test server/membership-billing-sandbox.test.js`.
 
@@ -49,9 +77,10 @@ Official references reviewed on 2026-12-02:
 - https://rivhit-api.readme.io/reference/post_api-paymentpagerequest-svc-recurringsaleupdate
 
 The documented item update changes an instruction's ongoing items/amount; it does
-not provide an atomic one-installment override/automatic restore. Relative offset
-and reactivation must not be assumed to skip a month without catch-up/retries.
-MOCK_* commands intentionally do not map to guessed API fields.
+not provide an atomic one-installment override/automatic restore. The operator
+clarified the relative date basis; skip/catch-up, count preservation and real
+lost-response evidence still need provider-tested confirmation. MOCK_* commands
+and their field names are explanatory, not executable Rivhit request payloads.
 
 Before real use, obtain the sandbox-tested provider contract for one-period
 overrides, zero-amount skip, restoration, retry/catch-up behavior and authorized
