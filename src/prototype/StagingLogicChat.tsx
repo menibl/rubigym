@@ -78,6 +78,10 @@ export function chatQuestionGroups(children:ReactNode){
   const flatten=(nodes:ReactNode):ReactNode[]=>Children.toArray(nodes).flatMap(node=>isValidElement<Record<string,unknown>>(node) && node.props['data-chat-fields'] ? flatten(node.props.children as ReactNode):[node]);
   for(const node of flatten(children)){
     if(isValidElement<Record<string,unknown>>(node) && node.props['data-chat-context'])continue;
+    // The connected checkout owns its continuation action. Its retired submit
+    // remains hidden in the original form, but must not become an empty question.
+    // Do not filter hidden inputs: their values may still belong to the form.
+    if(isValidElement<Record<string,unknown>>(node) && node.type==='button' && node.props.type==='submit' && node.props.hidden===true)continue;
     if(isValidElement(node) && node.type===MembershipHelp && groups.length){groups[groups.length-1].push(node);continue;}
     if(foundSubmit) groups[groups.length-1].push(node);
     else if(isValidElement<Record<string,unknown>>(node) && (node.type===HealthDeclarationForm || node.props['data-chat-health']) && groups.length) groups[groups.length-1].push(node);
