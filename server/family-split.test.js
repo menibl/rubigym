@@ -222,6 +222,35 @@ test('two family members and two additions use exactly one recurring page and on
   }
 });
 
+test('chat quotes a single annual, open-gym or add-on plan without provider calls or family changes', async () => {
+  for (const [membershipType, mode, amount] of [['GROUP_ANNUAL', 'PRIMARY', 500], ['OPEN_GYM', 'PRIMARY', 280], ['NUTRITION_PLAN', 'ADDON', 300]]) {
+    const f = fixture(true);
+    const before = structuredClone(f.state().payload.users);
+    const response = await f.post('create', { userId: 'payer', membershipType, mode,
+      individualSelections: [{ membershipType }], quoteOnly: true, unifiedCheckout: true, reviewCurrentSelection: true });
+    assert.equal(response.status, 200, await response.clone().text());
+    const quote = await response.json();
+    assert.equal(quote.split, true); assert.equal(quote.items.length, 1);
+    assert.equal(quote.items[0].amount, amount);
+    assert.equal(quote.items[0].status, 'READY');
+    assert.equal(f.calls.length, 0); assert.equal(f.state().payload.payments.length, 0);
+    assert.deepEqual(f.state().payload.users, before);
+  }
+});
+
+test('single-line chat quotes retain coupon, known-plan, mode and empty-basket validation', async () => {
+  const f = fixture(true);
+  const base = { userId: 'payer', membershipType: 'GROUP_ANNUAL', mode: 'PRIMARY',
+    individualSelections: [{ membershipType: 'GROUP_ANNUAL' }], quoteOnly: true, unifiedCheckout: true, reviewCurrentSelection: true };
+  const discounted = await f.post('create', { ...base, discountCode: 'SAVE10' });
+  assert.equal(discounted.status, 200); assert.equal((await discounted.json()).items[0].amount, 450);
+  for (const patch of [{ individualSelections: [] }, { membershipType: 'UNKNOWN', individualSelections: [{ membershipType: 'UNKNOWN' }] },
+    { individualSelections: [{ membershipType: 'OPEN_GYM' }] }, { mode: 'ADDON' }, { mode: 'REGISTRATION' }]) {
+    assert.equal((await f.post('create', { ...base, ...patch })).status, 400);
+  }
+  assert.equal(f.calls.length, 0); assert.equal(f.state().payload.payments.length, 0);
+});
+
 test('an individual selects a primary plan and additions together without creating a family account', async () => {
   const f = fixture(true);
   const payer = f.state().payload.users[0];
