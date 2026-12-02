@@ -1,6 +1,7 @@
 // Isolated simulator, NOT a Rivhit adapter. Only fictional state created here is
 // accepted. No fetch, timers, environment, application store or provider secrets.
 // MOCK_* commands describe desired per-installment semantics, not Rivhit APIs.
+import {relativeSandboxChargeDate} from './recurring-schedule-sandbox.js';
 const VERSION = 'membership-billing-sandbox-v1';
 const copy = value => structuredClone(value);
 const monthPattern = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -31,7 +32,8 @@ export function createMembershipBillingSandbox(kind = 'family', alreadyPaid = tr
       verified: true, isMock: true, allocations: members.map(member => ({memberId: member.id, amountCents: member.amountCents})),
       transactionId: alreadyPaid ? 'fixture-transaction-december' : null, refunded: false}],
     freezes: [], cancellations: [], commands: [], messages: [], debits: [], stopped: false,
-    provider: {kind: 'IN_MEMORY_MOCK', amountCents, active: true, commands: [], writeCount: 0}, review: null};
+    provider: {kind: 'IN_MEMORY_MOCK', amountCents, nextChargeDate: `${alreadyPaid ? '2027-01':'2026-12'}-01`, recurringDay:1,
+      active: true, commands: [], writeCount: 0}, review: null};
 }
 
 function allocationsValid(state) {
@@ -127,7 +129,8 @@ export function runSandboxBilling(input, {loseResponse = false, reject = false} 
     notify(state, `review:${state.nextMonth}:${error.message}`, `התאמת ${state.nextMonth} לא בוצעה: ${error.message}. נדרשת בדיקת מנהל.`);
     return state;
   }
-  const expectedAmount = [...state.commands].reverse().find(command => command.stage === 'CONFIRMED')?.amountCents ?? state.baseAmountCents;
+  const lastConfirmed = [...state.commands].reverse().find(command => command.stage === 'CONFIRMED');
+  const expectedAmount = lastConfirmed?.providerAmountAfter ?? lastConfirmed?.amountCents ?? state.baseAmountCents;
   let command = state.commands.find(item => item.id === plan.id);
   if (command && JSON.stringify(command.plan) !== JSON.stringify(plan)) {
     state.review = 'PLAN_CHANGED_REVIEW_REQUIRED';
@@ -140,7 +143,17 @@ export function runSandboxBilling(input, {loseResponse = false, reject = false} 
       notify(state, `provider:${plan.id}`, 'מצב ההוראה המדומה השתנה מחוץ למנגנון. לא נדרס השינוי; נדרשת בדיקה.');
       return state;
     }
-    command = {id: plan.id, plan, amountCents: plan.amountCents, stage: 'DISPATCHED', beforeAmountCents: state.provider.amountCents};
+    if(!state.provider.nextChargeDate?.startsWith(`${plan.month}-`)) {
+      state.review='PROVIDER_DATE_REVIEW_REQUIRED';
+      notify(state,`date:${plan.id}`,'מועד הספק אינו תואם למחזור המתוכנן. לא בוצעה הזזה או התאמת סכום.');
+      return state;
+    }
+    const skip = plan.operation === 'MOCK_SKIP_INSTALLMENT';
+    command = {id: plan.id, plan, amountCents: plan.amountCents, stage: 'DISPATCHED', beforeAmountCents: state.provider.amountCents,
+      providerAmountAfter:skip ? state.provider.amountCents:plan.amountCents,
+      beforeNextChargeDate:state.provider.nextChargeDate,
+      afterNextChargeDate:skip ? relativeSandboxChargeDate(state.provider.nextChargeDate,state.provider.recurringDay,1):state.provider.nextChargeDate,
+      scheduleFields:skip ? {RecurringDay:state.provider.recurringDay,RecurringOffset:1}:null};
     state.commands.push(command);
     if (reject) {
       command.stage = 'REJECTED';
@@ -150,7 +163,9 @@ export function runSandboxBilling(input, {loseResponse = false, reject = false} 
     }
     state.provider.writeCount++;
     state.provider.commands.push(copy(plan));
-    state.provider.amountCents = plan.amountCents;
+    // Zero cannot be an instruction amount: skip by moving the mock next date.
+    state.provider.amountCents = command.providerAmountAfter;
+    state.provider.nextChargeDate = command.afterNextChargeDate;
     if (plan.operation === 'MOCK_CANCEL_SERIES') state.provider.active = false;
     if (loseResponse) {
       state.review = 'AWAITING_READBACK';
@@ -160,7 +175,8 @@ export function runSandboxBilling(input, {loseResponse = false, reject = false} 
   }
   if (command.stage === 'REJECTED') return state;
   const applied = state.provider.commands.find(item => item.id === plan.id);
-  if (!applied || JSON.stringify(applied) !== JSON.stringify(plan) || state.provider.amountCents !== plan.amountCents
+  if (!applied || JSON.stringify(applied) !== JSON.stringify(plan) || state.provider.amountCents !== command.providerAmountAfter
+    || state.provider.nextChargeDate !== command.afterNextChargeDate
     || state.provider.active !== (plan.operation !== 'MOCK_CANCEL_SERIES')) {
     state.review = 'READBACK_REVIEW_REQUIRED';
     notify(state, `unconfirmed:${plan.id}`, 'לא ניתן לאמת שהעדכון נקלט במדויק. לא שודר עדכון נוסף ולא אושר קיזוז.');
@@ -184,12 +200,14 @@ export function advanceSandboxInstallment(input) {
   if (state.review || !command) throw new Error('CONFIRMED_ADJUSTMENT_REQUIRED');
   if (state.debits.some(item => item.month === state.nextMonth)) throw new Error('INSTALLMENT_ALREADY_RECORDED');
   const plan = planSandboxInstallment(state);
-  if (JSON.stringify(plan) !== JSON.stringify(command.plan) || state.provider.amountCents !== plan.amountCents) throw new Error('PLAN_CHANGED_REVIEW_REQUIRED');
+  if (JSON.stringify(plan) !== JSON.stringify(command.plan) || state.provider.amountCents !== command.providerAmountAfter
+    || state.provider.nextChargeDate !== command.afterNextChargeDate) throw new Error('PLAN_CHANGED_REVIEW_REQUIRED');
   state.debits.push({id: `fixture-debit:${state.nextMonth}`, month: state.nextMonth, amountCents: command.amountCents,
     status: command.plan.operation === 'MOCK_CANCEL_SERIES' ? 'CANCELLED' : command.amountCents === 0 ? 'SKIPPED' : 'MOCK_PAID',
     allocations: copy(command.plan.allocations), isMock: true});
   for (const freeze of state.freezes) if (command.plan.appliedCredits.includes(freeze.id)) freeze.consumedBy = id;
-  notify(state, `debit:${id}`, `מחזור ${state.nextMonth} הושלם בהדמיה בלבד: ${money(command.amountCents)}. הקיזוז סומן כמנוצל פעם אחת.`);
+  notify(state, `debit:${id}`, `מחזור ${state.nextMonth} הושלם בהדמיה בלבד: ${money(command.amountCents)}.${command.plan.appliedCredits.length ? ' הקיזוז סומן כמנוצל פעם אחת.':''}`);
+  if(command.plan.operation==='MOCK_SET_INSTALLMENT') state.provider.nextChargeDate=relativeSandboxChargeDate(state.provider.nextChargeDate,state.provider.recurringDay,1);
   state.nextMonth = nextSandboxMonth(state.nextMonth);
   state.stopped = command.plan.operation === 'MOCK_CANCEL_SERIES';
   return state;

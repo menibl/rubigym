@@ -22,14 +22,34 @@ test('paid family freeze reduces next month once, then restores only active memb
 test('paid individual month is skipped with no zero-value payment, followed by full restoration',()=>{
   let state=run(freezeA(create('individual')));
   assert.equal(state.commands[0].plan.operation,'MOCK_SKIP_INSTALLMENT');
+  assert.equal(state.provider.amountCents,45000,'zero is not sent as instruction amount');
+  assert.equal(state.provider.nextChargeDate,'2027-02-01');
+  assert.deepEqual(state.commands[0].scheduleFields,{RecurringDay:1,RecurringOffset:1});
   state=advance(state);assert.equal(state.debits[0].status,'SKIPPED');assert.equal(state.debits[0].amountCents,0);
   state=run(state);assert.equal(state.provider.amountCents,45000);
   state=advance(state);assert.equal(state.debits[1].status,'MOCK_PAID');assert.equal(state.debits[1].amountCents,45000);
 });
 
+test('zero-amount skip moves from provider next date once, including lost response; positive family keeps its date',()=>{
+  let state=run(freezeA(create('individual')),{loseResponse:true});
+  assert.equal(state.provider.nextChargeDate,'2027-02-01');assert.equal(state.provider.amountCents,45000);
+  state=run(JSON.parse(JSON.stringify(state)));state=run(state);
+  assert.equal(state.provider.nextChargeDate,'2027-02-01');assert.equal(state.provider.writeCount,1);
+  state=advance(state);assert.equal(state.nextMonth,'2027-02');assert.equal(state.provider.nextChargeDate,'2027-02-01');
+  state=run(state);state=advance(state);assert.equal(state.provider.nextChargeDate,'2027-03-01');
+  assert.deepEqual(state.debits.map(item=>item.status),['SKIPPED','MOCK_PAID']);
+  const family=run(freezeA(create()));assert.equal(family.provider.nextChargeDate,'2027-01-01');
+  assert.equal(family.commands[0].scheduleFields,null,'a partial family credit never shifts everyone else');
+});
+
+test('unexpected provider date blocks a skip instead of applying an offset to the wrong month',()=>{
+  const state=freezeA(create('individual'));state.provider.nextChargeDate='2027-02-01';
+  const checked=run(state);assert.equal(checked.review,'PROVIDER_DATE_REVIEW_REQUIRED');assert.equal(checked.provider.writeCount,0);
+});
+
 for(const kind of ['family','individual'])test(`verified uncollected ${kind} month is reduced in that month, without a second credit`,()=>{
   let state=run(freezeA(create(kind,false)));
-  assert.equal(state.nextMonth,'2026-12');assert.equal(state.provider.amountCents,kind==='family' ? 70200:0);
+  assert.equal(state.nextMonth,'2026-12');assert.equal(state.provider.amountCents,kind==='family' ? 70200:45000);
   state=advance(state);state=run(state);
   assert.equal(state.nextMonth,'2027-01');assert.equal(state.provider.amountCents,state.baseAmountCents);
   state=advance(state);state=run(state);

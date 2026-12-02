@@ -5,6 +5,39 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {readFileSync} from 'node:fs';
 import {MembershipBillingSandbox} from './MembershipBillingSandbox';
 import {createMembershipBillingSandbox,requestSandboxFreeze,runSandboxBilling} from '../../shared/membership-billing-sandbox.js';
+import {RecurringScheduleSandbox} from './RecurringScheduleSandbox';
+import {createRecurringScheduleSandbox,updateSandboxRecurringSchedule} from '../../shared/recurring-schedule-sandbox.js';
+
+test('relative scheduling panel identifies provider next date as its base, not today',()=>{
+  const markup=renderToStaticMarkup(<RecurringScheduleSandbox/>);
+  for(const text of ['2027-01-01','ההזזה מחושבת ממועד החיוב הבא הקיים, לא מהיום','1/2/2027','14/12/2026','יום בחודש (1–28)','הזזה בחודשים','תאריך סיום','מספר תשלומים'])assert.ok(markup.includes(text),text);
+  assert.doesNotMatch(markup,/type="password"|\/api\//);
+  assert.match(markup,/הודעות שינוי מועד מדומות/);
+});
+
+test('uncertain relative schedule survives fixture reload with original request and without a second shift',()=>{
+  const globals=globalThis as Record<string,unknown>,previous=globals.sessionStorage;
+  const fixture=updateSandboxRecurringSchedule(createRecurringScheduleSandbox(),{day:1,offsetMonths:1},'fixture-schedule-1',{loseResponse:true});
+  globals.sessionStorage={getItem:(key:string)=>key==='baly-fictional-relative-schedule-v1' ? JSON.stringify(fixture):null};
+  try{
+    const markup=renderToStaticMarkup(<RecurringScheduleSandbox/>);
+    assert.match(markup,/2027-02-01/);assert.match(markup,/SCHEDULE_AWAITING_READBACK/);
+    assert.match(markup,/value="fixture-schedule-1"/);
+    assert.equal(updateSandboxRecurringSchedule(fixture,{day:1,offsetMonths:1},'fixture-schedule-1').provider.writes,1);
+  }finally{globals.sessionStorage=previous;}
+});
+
+test('reload restores nondefault pending day, offset, end date and request ID before read-back',()=>{
+  const globals=globalThis as Record<string,unknown>,previous=globals.sessionStorage;
+  const fields={day:14,offsetMonths:-1,endDate:'2027-12-01'};
+  const fixture=updateSandboxRecurringSchedule(createRecurringScheduleSandbox(),fields,'fixture-schedule-42',{loseResponse:true});
+  globals.sessionStorage={getItem:(key:string)=>key==='baly-fictional-relative-schedule-v1' ? JSON.stringify(fixture):null};
+  try{
+    const markup=renderToStaticMarkup(<RecurringScheduleSandbox/>);
+    for(const value of ['value="14"','value="-1"','value="2027-12-01"','value="fixture-schedule-42"'])assert.ok(markup.includes(value),value);
+    assert.equal(updateSandboxRecurringSchedule(fixture,fields,'fixture-schedule-42').provider.writes,1);
+  }finally{globals.sessionStorage=previous;}
+});
 
 test('staging billing page presents fictional members, explicit test actions and a separate manager chat',()=>{
   const markup=renderToStaticMarkup(<MembershipBillingSandbox/>);
@@ -26,6 +59,7 @@ test('saved uncertain mock write renders manager warning and can resume without 
 test('test page cannot enter production entrypoints or issue API/payment/SMS requests',()=>{
   const source=readFileSync(new URL('MembershipBillingSandbox.tsx',import.meta.url),'utf8');
   assert.doesNotMatch(source,/\bfetch\s*\(|rivhitPayments|clubServer|sendSms|localStorage/);
+  assert.doesNotMatch(readFileSync(new URL('RecurringScheduleSandbox.tsx',import.meta.url),'utf8'),/\bfetch\s*\(|rivhitPayments|clubServer|sendSms|localStorage/);
   const main=readFileSync(new URL('billingSandboxMain.tsx',import.meta.url),'utf8');
   assert.match(main,/__CONVERSATION_PROTOTYPE__/);assert.match(main,/menibl\.github\.io/);
   assert.match(main,/סביבת הדמה אינה זמינה כאן/);
