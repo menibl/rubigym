@@ -5,6 +5,10 @@ import {relativeSandboxChargeDate} from './recurring-schedule-sandbox.js';
 import {appendPendingFreezeBillingNotices,appendConfirmedFreezeBillingNotices} from './freeze-billing-sandbox-notices.js';
 const VERSION = 'membership-billing-sandbox-v1';
 const copy = value => structuredClone(value);
+// PostgreSQL JSONB preserves values but not object-key order across a restart.
+const ordered=value=>value && typeof value==='object' ? Array.isArray(value) ? value.map(ordered)
+  : Object.fromEntries(Object.keys(value).sort().map(key=>[key,ordered(value[key])])) : value;
+const same=(a,b)=>JSON.stringify(ordered(a))===JSON.stringify(ordered(b));
 const monthPattern = /^\d{4}-(0[1-9]|1[0-2])$/;
 const validMonth = value => typeof value === 'string' && monthPattern.test(value);
 export const nextSandboxMonth = month => {
@@ -133,7 +137,7 @@ export function runSandboxBilling(input, {loseResponse = false, reject = false} 
   const lastConfirmed = [...state.commands].reverse().find(command => command.stage === 'CONFIRMED');
   const expectedAmount = lastConfirmed?.providerAmountAfter ?? lastConfirmed?.amountCents ?? state.baseAmountCents;
   let command = state.commands.find(item => item.id === plan.id);
-  if (command && JSON.stringify(command.plan) !== JSON.stringify(plan)) {
+  if (command && !same(command.plan,plan)) {
     state.review = 'PLAN_CHANGED_REVIEW_REQUIRED';
     notify(state, `changed:${plan.id}`, 'הבחירה השתנתה לאחר הכנת העדכון. לא נשלחה פעולה נוספת; נדרשת בדיקת מנהל.');
     return appendPendingFreezeBillingNotices(state,state.review);
@@ -177,7 +181,7 @@ export function runSandboxBilling(input, {loseResponse = false, reject = false} 
   }
   if (command.stage === 'REJECTED') return state;
   const applied = state.provider.commands.find(item => item.id === plan.id);
-  if (!applied || JSON.stringify(applied) !== JSON.stringify(plan) || state.provider.amountCents !== command.providerAmountAfter
+  if (!applied || !same(applied,plan) || state.provider.amountCents !== command.providerAmountAfter
     || state.provider.nextChargeDate !== command.afterNextChargeDate
     || state.provider.active !== (plan.operation !== 'MOCK_CANCEL_SERIES')) {
     state.review = 'READBACK_REVIEW_REQUIRED';
@@ -209,7 +213,7 @@ export function advanceSandboxInstallment(input) {
   if (state.review || !command) throw new Error('CONFIRMED_ADJUSTMENT_REQUIRED');
   if (state.debits.some(item => item.month === state.nextMonth)) throw new Error('INSTALLMENT_ALREADY_RECORDED');
   const plan = planSandboxInstallment(state);
-  if (JSON.stringify(plan) !== JSON.stringify(command.plan) || state.provider.amountCents !== command.providerAmountAfter
+  if (!same(plan,command.plan) || state.provider.amountCents !== command.providerAmountAfter
     || state.provider.nextChargeDate !== command.afterNextChargeDate) throw new Error('PLAN_CHANGED_REVIEW_REQUIRED');
   state.debits.push({id: `fixture-debit:${state.nextMonth}`, month: state.nextMonth, amountCents: command.amountCents,
     status: command.plan.operation === 'MOCK_CANCEL_SERIES' ? 'CANCELLED' : command.amountCents === 0 ? 'SKIPPED' : 'MOCK_PAID',

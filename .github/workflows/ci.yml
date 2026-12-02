@@ -98,6 +98,9 @@ jobs:
       - name: Test lightweight state polling and access over isolated HTTP and PostgreSQL
         run: node scripts/test-state-loading.mjs 55439 --isolated-postgres
 
+      - name: Test isolated membership billing journal and recovery with SQL and fake provider only
+        run: node scripts/test-membership-billing-server.mjs 55439 --isolated-postgres
+
       - name: Test durable zero-charge card replacement with isolated SQL and fake providers
         run: node scripts/test-recurring-card-update.mjs 55439 --isolated-postgres
 
