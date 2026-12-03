@@ -1,4 +1,5 @@
 import pg from 'pg';
+import {changedAccountUsers,persistAccountIdentity} from './account-identity-sync.js';
 import { deleteClubUser, removeDeletedUserData } from '../shared/user-deletion.js';
 import { validateUsernameChange } from '../shared/username-change.js';
 import { persistFamilyPayerTransfer } from './family-payer-transfer.js';
@@ -57,6 +58,11 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
       payload jsonb NOT NULL,
       revision bigint NOT NULL DEFAULT 1,
       updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS club_state_access (
+      club_id text PRIMARY KEY,
+      revision bigint NOT NULL,
+      members jsonb NOT NULL
     );
     CREATE TABLE IF NOT EXISTS family_payer_transfer_audit (
       club_id text NOT NULL,
@@ -187,6 +193,7 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
     ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS last_error text;
   `);
   return {
+    supportsAtomicAccountIdentitySync: true,
     async getRecurringContinuation(clubId, orderId) {
       const result = await pool.query('SELECT user_id,encrypted_checkout FROM recurring_checkout_continuations WHERE club_id=$1 AND order_id=$2', [clubId, orderId]);
       return result.rows[0] || null;
@@ -239,12 +246,14 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
     // merely to check a revision or registration access. No shared snapshot cache:
     // every check still sees a committed database revision.
     async getClubStateAccess(clubId, userId) {
-      const result = await pool.query(`SELECT revision,
+      const result = await pool.query(`SELECT state.revision,
         member.value IS NOT NULL AS user_exists,
         member.value->'registrationIncomplete' AS registration_incomplete
-        FROM club_state LEFT JOIN LATERAL (
-          SELECT value FROM jsonb_array_elements(payload->'users') WHERE value->>'id'=$2 LIMIT 1
-        ) member ON true WHERE club_id=$1`, [clubId, userId]);
+        FROM club_state state LEFT JOIN club_state_access access ON access.club_id=state.club_id
+        LEFT JOIN LATERAL (
+          SELECT value FROM jsonb_array_elements(CASE WHEN access.revision=state.revision
+            THEN access.members ELSE state.payload->'users' END) WHERE value->>'id'=$2 LIMIT 1
+        ) member ON true WHERE state.club_id=$1`, [clubId, userId]);
       return result.rows[0] || null;
     },
     async getClubSettings(clubId) {
@@ -258,7 +267,7 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
       const audit = await pool.query('SELECT record FROM family_payer_transfer_audit WHERE club_id=$1 ORDER BY approved_at,transfer_id', [clubId]);
       return { ...state, payload: hydrateFamilyTransferAudit(state.payload, audit.rows.map(row => row.record)) };
     },
-    async putClubState(clubId, payload, expectedRevision) {
+    async putClubState(clubId, payload, expectedRevision, {syncAccountIdentities=false}={}) {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
@@ -278,6 +287,14 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
         }
         await client.query(`INSERT INTO club_state (club_id,payload,revision) VALUES ($1,$2,$3)
           ON CONFLICT (club_id) DO UPDATE SET payload=EXCLUDED.payload,revision=EXCLUDED.revision,updated_at=now()`, [clubId, payload, nextRevision]);
+        // Revision and access projection are committed together. Old images and
+        // direct legacy writes remain safe: a mismatched revision falls back.
+        const members=(payload.users || []).map(user=>({id:user.id,registrationIncomplete:user.registrationIncomplete ?? null}));
+        await client.query(`INSERT INTO club_state_access(club_id,revision,members) VALUES($1,$2,$3)
+          ON CONFLICT(club_id) DO UPDATE SET revision=EXCLUDED.revision,members=EXCLUDED.members`,[clubId,nextRevision,JSON.stringify(members)]);
+        if(syncAccountIdentities)for(const user of changedAccountUsers(current.rows[0]?.payload?.users,payload.users)){
+          await persistAccountIdentity(client,clubId,user);
+        }
         await client.query('COMMIT');
         return { conflict: false, revision: nextRevision };
       } catch (error) { await client.query('ROLLBACK'); throw error; }
@@ -385,6 +402,12 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
     },
     async getAccount(clubId, userId) {
       const result = await pool.query('SELECT * FROM auth_accounts WHERE club_id=$1 AND user_id=$2', [clubId, userId]);
+      return result.rows[0] || null;
+    },
+    async getRequestAccount(clubId,userId,includePasswordHash=false){
+      const result=await pool.query(`SELECT user_id,role,
+        jsonb_build_object('registrationIncomplete',profile->'registrationIncomplete') AS profile
+        ${includePasswordHash ? ',password_hash':''} FROM auth_accounts WHERE club_id=$1 AND user_id=$2`,[clubId,userId]);
       return result.rows[0] || null;
     },
     async listAccounts(clubId) {
