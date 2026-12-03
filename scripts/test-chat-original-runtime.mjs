@@ -47,6 +47,10 @@ const catalog=[{id:'OPEN_GYM',label:'Fixture Open',price:281,active:true,categor
   {id:'DUO_TRAINING',label:'Fixture Duo',price:141,active:true,category:'ADD_ON',paymentMode:'ONE_TIME',billingPeriod:'SESSION_PACK',supportsTrainingCard:true}];
 await store.putClubState('isolated-chat',{users:[],payments:[],messages:[],settings:{membershipPlans:catalog},discountCodes:[{id:'fixture-discount',code:'SAVE13',discountPercent:13,isSingleUse:true,isUsed:false}]},0);
 let origin,providerCreates=0,providerReads=0,externalAttempts=0,httpRequests=0,quoteRequests=0,cookie='',assigned='';
+// Even the auto-completing fixture must stay unpaid while the test is checking
+// simultaneous page creation/back navigation. Otherwise one caller can observe
+// a fictitious completed sale before the first caller even records its page.
+let autoComplete=false;
 const signed=new Map(),redirects=new Map(),finished=new Set(),timingRecords=[];
 const env={STATE_STORE:store,CLUB_ID:'isolated-chat',REQUEST_TIMING_LOG:record=>timingRecords.push(record),SMS_TEST_MODE:'true',SMS_OTP_SIGNING_SECRET:'isolated-fixture-only-signing-value',
   RIVHIT_ENVIRONMENT:'test',RIVHIT_GROUP_PRIVATE_TOKEN:'isolated-fixture-only',RIVHIT_RECURRING_GROUP_PRIVATE_TOKEN:'isolated-fixture-only',
@@ -62,7 +66,7 @@ const env={STATE_STORE:store,CLUB_ID:'isolated-chat',REQUEST_TIMING_LOG:record=>
     }
     providerReads++;
     if(url.endsWith('/RecurringSaleList'))return Response.json({RecurringSales:[]});
-    if(url.endsWith('/SaleDetails')){const id=body.SalePrivateToken || body.SaleId;return Response.json({Status:0,data:(serve || strict) && !finished.has(id) ? []:[signed.get(id)]});}
+    if(url.endsWith('/SaleDetails')){const id=body.SalePrivateToken || body.SaleId;return Response.json({Status:0,data:(serve || strict || !autoComplete) && !finished.has(id) ? []:[signed.get(id)]});}
     if(url.endsWith('/Verify'))return Response.json({Status:'VERIFIED'});
     throw new Error('Unrecognized fake-provider operation');
   }};
@@ -194,6 +198,7 @@ try{
     assert.equal(client.getPendingRivhitPayment().familySplitBatchId,savedPending.familySplitBatchId);
     finished.add('fixture-sale-1'); // Explicit simulated provider completion, not creation of its page.
   }
+  autoComplete=true;
   await client.continueFamilySplitPayment(pending.familySplitBatchId,payer.id,pending.familySplitItemId);
   assert.equal(providerCreates,2); // the distinct one-time group, not a duplicate series
   const second=client.getPendingRivhitPayment();assert.notEqual(second.familySplitItemId,pending.familySplitItemId);

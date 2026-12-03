@@ -1,4 +1,5 @@
 import { handleWorkoutAi, resolveOpenAiApiKey } from './workout-ai.js';
+import {changedAccountUsers} from './account-identity-sync.js';
 import {withRequestTiming,measureRequestStage} from './request-timing.js';
 import { dispatchStateChangePushes, isPushConfigured, sendPushToUsers, validatePushSubscription } from './push.js';
 import { appendUserChangeMessages } from './user-change-messages.js';
@@ -1942,7 +1943,10 @@ const handleApi = async (request, env, url) => {
     const getIdentity = async ({ allowIncomplete = false } = {}) => {
       const session = await getAuthenticatedSession(request, env.STATE_STORE);
       if (!session) return null;
-      const account = await env.STATE_STORE.getAccount(session.club_id, session.user_id);
+      const account = env.STATE_STORE.getRequestAccount
+        ? await env.STATE_STORE.getRequestAccount(session.club_id,session.user_id,
+          ['/api/admin/delete-user','/api/payments/rivhit/admin/stuck-checkout-release'].includes(url.pathname))
+        : await env.STATE_STORE.getAccount(session.club_id, session.user_id);
       if (!account) return null;
       // Session restoration already loads the canonical profile below. Other
       // requests only need a fresh access flag, not a second full club snapshot.
@@ -2859,9 +2863,13 @@ const handleApi = async (request, env, url) => {
       );
       const existingMessageIds = new Set((mergedBeforeAudit.messages || []).map(message => message.id));
       const generatedMessages = (merged.messages || []).filter(message => !existingMessageIds.has(message.id));
-      const result = await env.STATE_STORE.putClubState(identity.session.club_id, merged, current.revision);
+      const atomicIdentities=env.STATE_STORE.supportsAtomicAccountIdentitySync===true;
+      const result = await env.STATE_STORE.putClubState(identity.session.club_id, merged, current.revision,
+        {syncAccountIdentities:atomicIdentities});
       if (!result.conflict) {
-        for (const user of merged.users || []) {
+        // SQL stores synchronize only the delta under the same state row lock.
+        // Retain delta-only compatibility with older/test store adapters.
+        if(!atomicIdentities && env.STATE_STORE.updateAccountIdentity)for (const user of changedAccountUsers(current.payload.users,merged.users)) {
           if (await env.STATE_STORE.getAccount(identity.session.club_id, user.id)) await env.STATE_STORE.updateAccountIdentity(identity.session.club_id, user);
         }
         await notifyStateChange(current.payload, merged, identity.session.club_id);

@@ -98,6 +98,9 @@ jobs:
       - name: Test lightweight state polling and access over isolated HTTP and PostgreSQL
         run: node scripts/test-state-loading.mjs 55439 --isolated-postgres
 
+      - name: Test targeted state performance, atomic identity delta and legacy rollback compatibility
+        run: node scripts/test-state-performance.mjs 55439 --isolated-postgres
+
       - name: Test durable zero-charge card replacement with isolated SQL and fake providers
         run: node scripts/test-recurring-card-update.mjs 55439 --isolated-postgres
 
