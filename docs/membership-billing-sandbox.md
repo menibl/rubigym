@@ -121,3 +121,10 @@ Unresolved credit at end of term needs an explicit settlement decision. An older
 application image still sees exactly the original production state/data.
 
 Promotion to MAIN and live activation are not authorized by this staging task.
+
+## Isolated server preparation
+
+The private SQL/HTTP test layer and its restart, receipt-verification and message
+delivery guarantees are documented in [isolated-membership-billing-server.md](isolated-membership-billing-server.md).
+It uses fictional identities and a SQL-backed fake provider only; the public
+Pages simulator and production application remain disconnected from that layer.

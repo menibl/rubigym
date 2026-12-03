@@ -7,6 +7,17 @@ import {createMembershipBillingSandbox as create,requestSandboxFreeze as freeze,
 const freezeA = state => freeze(state,'fixture-a','2026-12','freeze-request-a');
 const cancelledB = state => cancel(state,'fixture-b','2027-01-01','cancel-request-b');
 
+test('JSONB-style object key reordering preserves the confirmed plan across recovery',()=>{
+  const reorder=value=>value && typeof value==='object' ? Array.isArray(value) ? value.map(reorder)
+    : Object.fromEntries(Object.keys(value).reverse().map(key=>[key,reorder(value[key])])) : value;
+  const confirmed=run(freezeA(create()));
+  const restored=reorder(confirmed);
+  assert.equal(run(restored).review,null);
+  const january=advance(restored);
+  assert.equal(january.debits[0].amountCents,70200);
+  assert.equal(run(reorder(january)).provider.amountCents,115200);
+});
+
 test('paid family freeze reduces next month once, then restores only active member shares',()=>{
   const original=create(),frozen=freezeA(original),prepared=run(frozen);
   assert.equal(prepared.nextMonth,'2027-01');assert.equal(prepared.provider.amountCents,70200);
