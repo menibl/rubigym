@@ -111,7 +111,10 @@ jobs:
           node scripts/test-chat-original-runtime.mjs 55439 --isolated-postgres --strict-provider --production-client --production-chat --recovery-network --production-csp --individual
 
       - name: Test isolated demo staff credentials and trainee account isolation
-        run: node scripts/test-demo-staff-auth.mjs
+        run: |
+          node scripts/test-demo-staff-auth.mjs
+          pnpm exec tsx scripts/test-calendar-viewer.tsx
+          pnpm exec tsx --test src/data/registrationRoster.test.ts src/data/staffPermissions.test.ts
 
       - name: Test durable zero-charge card replacement with isolated SQL and fake providers
         run: node scripts/test-recurring-card-update.mjs 55439 --isolated-postgres
