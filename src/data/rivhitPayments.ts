@@ -2,6 +2,7 @@ import { DiscountCode, FamilyBillingMode, FamilyMemberPlanSelection, MembershipT
 import { retryPaymentApproval, approvalFetchSignal } from './paymentApprovalRetry';
 import {STAGING_CONVERSATION_ENABLED,ORIGINAL_CHAT_TEST_ENABLED,CONNECTED_CHAT_ENABLED,assertOriginalTestUrl} from '../prototype/integration';
 
+import {recoveryFetch} from './connectionRecovery';
 const PENDING_PAYMENT_KEY = 'baly_rivhit_pending_payment_v1';
 const PROCESSED_TRANSACTIONS_KEY = 'baly_rivhit_processed_transactions_v1';
 // Defense in depth: no reconciliation, provider, admin or checkout request can
@@ -9,7 +10,7 @@ const PROCESSED_TRANSACTIONS_KEY = 'baly_rivhit_processed_transactions_v1';
 const fetch:typeof globalThis.fetch=(input,init)=>{
   if(STAGING_CONVERSATION_ENABLED) throw new Error('רווחית חסומה בסביבת הבדיקות — לא בוצע חיוב או סנכרון אמיתי.');
   assertOriginalTestUrl(typeof input==='string' ? input:input instanceof URL ? input.href:input.url);
-  return globalThis.fetch(input,init);
+  return recoveryFetch(input,init);
 };
 
 export interface PendingRivhitPayment {
