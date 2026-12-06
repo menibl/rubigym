@@ -101,6 +101,12 @@ jobs:
       - name: Test targeted state performance, atomic identity delta and legacy rollback compatibility
         run: node scripts/test-state-performance.mjs 55439 --isolated-postgres
 
+      - name: Test safe connection recovery, version prompts and no mutation replay
+        run: |
+          pnpm exec tsx --test src/data/connectionRecovery.test.ts src/components/ConnectionRecoveryNotice.test.tsx
+          node scripts/test-chat-original-runtime.mjs 55439 --isolated-postgres --strict-provider --production-client --production-chat --recovery-network --production-csp
+          node scripts/test-chat-original-runtime.mjs 55439 --isolated-postgres --strict-provider --production-client --production-chat --recovery-network --production-csp --individual
+
       - name: Test durable zero-charge card replacement with isolated SQL and fake providers
         run: node scripts/test-recurring-card-update.mjs 55439 --isolated-postgres
 
