@@ -4,6 +4,7 @@
  */
 
 import React, { useState } from 'react';
+import { RegistrationNames } from './RegistrationNames';
 import { resolveCalendarSelection, type CalendarSelection } from '../utils/calendarSelection';
 import {
   User,
@@ -117,7 +118,7 @@ export const WeeklyCalendar: React.FC<WeeklyCalendarProps> = ({
   });
 
   // Calendar view mode: 'HOURLY' (Hourly Timeline) vs 'CARDS' (Compact List)
-  const [calendarViewMode, setCalendarViewMode] = useState<'HOURLY' | 'CARDS'>('HOURLY');
+  const [calendarViewMode, setCalendarViewMode] = useState<'HOURLY' | 'CARDS'>(() => role === UserRole.CALENDAR_VIEWER ? 'CARDS' : 'HOURLY');
 
   // Mobile selected day filter: 'ALL' or dayIndex 0..6 (Sunday..Saturday)
   const [mobileSelectedDay, setMobileSelectedDay] = useState<number | 'ALL'>('ALL');
@@ -332,7 +333,7 @@ export const WeeklyCalendar: React.FC<WeeklyCalendarProps> = ({
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-sm font-extrabold text-slate-800">
-                יומן אימונים לפי שעות
+                {role === UserRole.CALENDAR_VIEWER ? 'יומן אימונים שבועי — צפייה בלבד' : 'יומן אימונים לפי שעות'}
               </h2>
               <span className="text-[11px] font-mono text-slate-600 bg-white px-2 py-0.5 rounded-md border border-slate-200 shadow-2xs">
                 {weekRangeText}
@@ -626,6 +627,7 @@ export const WeeklyCalendar: React.FC<WeeklyCalendarProps> = ({
                                     <Clock className="w-3 h-3 text-purple-700 shrink-0" />
                                     <span>{og.timeSlot}</span>
                                   </div>
+                                  {role === UserRole.CALENDAR_VIEWER && <RegistrationNames ids={og.registeredUsers} users={users} />}
 
                                   {isUserBooked && (
                                     <span className="inline-block bg-emerald-600 text-white text-[9px] font-bold px-1.5 py-0.2 rounded">
@@ -691,6 +693,7 @@ export const WeeklyCalendar: React.FC<WeeklyCalendarProps> = ({
                                   <div className="text-[9px] text-slate-500 font-medium">
                                     מאמן: {session.coachName}
                                   </div>
+                                  {role === UserRole.CALENDAR_VIEWER && <RegistrationNames ids={session.registeredUsers} users={users} />}
 
                                   {/* TRAINEE STATUS BADGE */}
                                   {role === UserRole.TRAINEE && (
@@ -769,6 +772,7 @@ export const WeeklyCalendar: React.FC<WeeklyCalendarProps> = ({
                             👥 {og.registeredUsers.length}/{og.maxParticipants}
                           </span>
                         </div>
+                        {role === UserRole.CALENDAR_VIEWER && <RegistrationNames ids={og.registeredUsers} users={users} />}
                       </div>
                     ))}
 
@@ -793,6 +797,7 @@ export const WeeklyCalendar: React.FC<WeeklyCalendarProps> = ({
                           <span>{session.time}</span>
                           <span>| מאמן: {session.coachName}</span>
                         </div>
+                        {role === UserRole.CALENDAR_VIEWER && <RegistrationNames ids={session.registeredUsers} users={users} />}
                       </div>
                     ))}
                   </div>

@@ -24,11 +24,12 @@ export const calendarViewerPayload = (payload, userId) => {
   })),
   sessions: (payload.sessions || []).map(session => pick(session, [
     'id', 'title', 'date', 'time', 'durationMinutes', 'coachName', 'maxParticipants',
-    'registeredUsers', 'waitlistUsers', 'excludedDates', 'cancelled', 'cancelledAt', 'status'
+    'registeredUsers', 'waitlistUsers', 'excludedDates', 'cancelled', 'cancelledAt', 'status',
+    'recurringType', 'recurringUntilDate', 'seriesId', 'isPersonalTraining'
   ])),
   openGymSessions: (payload.openGymSessions || []).map(session => pick(session, [
     'id', 'date', 'timeSlot', 'maxParticipants', 'registeredUsers', 'waitlistUsers',
-    'excludedDates', 'cancelled', 'cancelledAt', 'status'
+    'excludedDates', 'cancelled', 'cancelledAt', 'status', 'recurringType', 'recurringUntilDate', 'seriesId'
   ])),
   workoutPlans: [], nutritionPlans: [], blackPoints: [], announcements: [], payments: [],
   messages: [], attendanceLogs: [], discountCodes: [], traineeProfiles: [], traineeMemoryEntries: [],
