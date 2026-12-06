@@ -11,7 +11,9 @@ No production deployment, certificate/DNS changes, real SMS or payment tests.
   every five minutes, with bounded timeout and single in-flight check. A changed
   same-origin entry script offers an update; it never reloads automatically.
 - Service-worker activation claims clients and announces its release without
-  navigating open windows. Notification-click navigation is unchanged.
+  navigating open windows. The announcement uses a new `BALY_RELEASE_AVAILABLE`
+  message type so an old page's legacy `BALY_RELEASE_UPDATED` listener does not
+  force a reload on activation. Notification-click navigation is unchanged.
 - The existing club/auth and fenced payment fetch paths report transport
   failures in Hebrew and display a small external-CSS RTL recovery notice.
   HTTP 401/409/422/502 responses retain their normal application handling.
@@ -56,3 +58,5 @@ This first patch does not retroactively repair an already-running old bundle or
 an old active worker before it receives the update. Browser/network filtering
 and device-specific failures still need the new diagnostic evidence. Capturing
 a new diagnostic is preferable to instructing users to reinstall/delete data.
+An old open page also retains its own legacy periodic update-check behavior
+until replaced; the new worker cannot rewrite JavaScript already running there.

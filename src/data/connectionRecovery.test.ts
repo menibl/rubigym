@@ -100,6 +100,8 @@ test('release and worker updates no longer navigate an open editor or checkout a
   assert.doesNotMatch(main,/location\.reload\(|reloadForNewRelease/);
   assert.match(main,/connectionRecovery\.offerUpdate\(\)/);assert.match(main,/pageshow/);
   assert.doesNotMatch(sw.slice(sw.indexOf("'activate'"),sw.indexOf("'push'")),/\.navigate\(/);
+  assert.match(sw,/type: 'BALY_RELEASE_AVAILABLE'/);
+  assert.doesNotMatch(sw,/type: 'BALY_RELEASE_UPDATED'/);
   const app=readFileSync(new URL('../App.tsx',import.meta.url),'utf8');
   for(const ref of ['savingClubStateRef','pendingClubStateRef','localEditsPendingRef','programSaveBlockedRef','programConflictDraftRef']){
     assert.match(app.slice(app.indexOf('useEffect(()=>registerRecoveryGuard'),app.indexOf('// Async builders')),new RegExp(ref));
