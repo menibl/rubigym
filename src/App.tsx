@@ -7,6 +7,7 @@ import { useState, useEffect, useRef } from 'react';
 import { isCancelledOccurrence } from '../shared/scheduled-occurrence.js';
 import { hasActiveWorkoutGymMembership } from '../shared/workout-gym-access.js';
 import { WorkoutMembershipRequired } from './components/WorkoutMembershipRequired';
+import { CalendarViewer } from './components/CalendarViewer';
 import {
   User,
   TrainingSession,
@@ -344,7 +345,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!isAuthenticated || !hydratedRef.current) return;
+    if (!isAuthenticated || !hydratedRef.current || activeUser.role === UserRole.CALENDAR_VIEWER) return;
     const payload = {
       settings, users, sessions, openGymSessions, workoutPlans, nutritionPlans, blackPoints,
       announcements, payments, messages, attendanceLogs, discountCodes, traineeProfiles,
@@ -771,6 +772,9 @@ export default function App() {
       />
     );
   }
+
+  if (activeUser.role === UserRole.CALENDAR_VIEWER) return <CalendarViewer user={activeUser} users={users}
+    sessions={sessions} openGymSessions={openGymSessions} onLogout={handleLogout} />;
 
   if (traineeSessionWorkoutId && activeUser.role === UserRole.TRAINEE) {
     const session = sessions.find(item => item.id === traineeSessionWorkoutId);

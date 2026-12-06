@@ -4,6 +4,7 @@
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { bookingDayLabel } from '../../shared/booking-day-label.js';
 import { retryPaymentApproval } from '../data/paymentApprovalRetry';
 import {STAGING_CONVERSATION_ENABLED,ORIGINAL_CHAT_TEST_ENABLED,CONNECTED_CHAT_ENABLED} from '../prototype/integration';
 import {ConnectedCheckoutReview} from '../prototype/ConnectedCheckoutReview';
@@ -1887,7 +1888,7 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
                         <span>{day.number} {day.month}</span>
                       </div>
                       {day.isToday && <b>היום</b>}
-                      <small>{dayItems.length} אימונים</small>
+                      <small>{bookingDayLabel(dayItems.length)}</small>
                     </header>
                     <div className="booking-day-grid">
                       {dayItems.map(item => {

@@ -26,7 +26,9 @@ for (const mode of ['REGISTRATION', 'PRIMARY', 'ADDON']) test(`new ${mode} page 
     method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: 'baly_session=fixture' },
     body: JSON.stringify({ userId: 'u', userName: 'Wrong Username', membershipType: 'NUTRITION_COACHING', mode })
   }), { RIVHIT_ENVIRONMENT: 'test', RIVHIT_GROUP_PRIVATE_TOKEN: 'fixture', PAYMENT_SIGNING_SECRET: 'fixture-signing-secret', PUBLIC_APP_URL: 'https://club.test/',
-    STATE_STORE: { getSession: async () => ({ user_id: 'u', club_id: 'baly-wellness' }), getClubState: async () => ({ payload: { users: [{ id: 'u', name: 'עדי פנצ׳ר', username: 'adi' }] } }) },
+    STATE_STORE: { getSession: async () => ({ user_id: 'u', club_id: 'baly-wellness' }),
+      getAccount: async () => ({ user_id: 'u', role: 'TRAINEE' }),
+      getClubState: async () => ({ payload: { users: [{ id: 'u', name: 'עדי פנצ׳ר', username: 'adi' }] } }) },
     RIVHIT_FETCH: async (_url, init) => { sent = JSON.parse(init.body); return Response.json({ Status: 0, URL: 'https://testicredit.rivhit.co.il/pay', PrivateSaleToken: 'fixture' }); }
   });
   assert.equal(response.status, 200, await response.text());

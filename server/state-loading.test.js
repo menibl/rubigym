@@ -2,6 +2,21 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import worker from './index.js';
 
+test('request identity stays narrow except the two password-confirmed manager routes',async()=>{
+  for(const [path,method,hash] of [['/api/state?sinceRevision=7','GET',false],
+    ['/api/admin/delete-user','POST',true],['/api/payments/rivhit/admin/stuck-checkout-release','POST',true]]){
+    const f=fixture();let called=false;
+    f.store.getAccount=async()=>{throw new Error('Full account read forbidden in this request');};
+    f.store.getRequestAccount=async(club,user,includeHash)=>{
+      called=true;assert.equal(club,'test');assert.equal(user,'member');assert.equal(includeHash,hash);
+      return {user_id:'member',role:'TRAINEE',profile:{registrationIncomplete:false}};
+    };
+    const response=await worker.fetch(new Request(`https://balywellness.test${path}`,{method,
+      headers:{Cookie:'baly_session=fake','Content-Type':'application/json'},...(method==='POST' ? {body:'{}'}:{})}),f.env);
+    assert.equal(called,true);assert.equal(response.status,method==='GET' ? 200:403);
+  }
+});
+
 // In-memory stores and fake sessions only. No production or provider access.
 function fixture() {
   let state = { revision: 7, payload: { users: [

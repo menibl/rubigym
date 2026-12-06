@@ -7,6 +7,14 @@ import worker from './index.js';
 const users = [{ id: 'u', role: 'TRAINEE', name: 'עדי פנצר', username: 'old-login' },
   { id: 'other', role: 'TRAINEE', username: 'Taken', email: 'other@example.test', phone: '0500000001' }];
 
+test('shared viewer contacts are not login aliases but its distinct username stays reserved', () => {
+  const contacts={email:'shared@example.test',phone:'0501111111'};
+  const sharedUsers=[{id:'trainee',role:'TRAINEE',username:'original',...contacts},
+    {id:'viewer',role:'CALENDAR_VIEWER',username:'אור איתן מאמן',...contacts}];
+  assert.equal(validateUsernameChange(sharedUsers,'trainee',contacts.email),contacts.email);
+  assert.throws(()=>validateUsernameChange(sharedUsers,'trainee','אור איתן מאמן'));
+});
+
 test('username edit validates other login identities without changing full name', () => {
   assert.equal(validateUsernameChange(users, 'u', '  Adi-New  '), 'Adi-New');
   for (const value of ['', ' ', 'a'.repeat(81), 'bad\nname', 'TAKEN', 'other@example.test', '0500000001']) {

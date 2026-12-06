@@ -83,13 +83,16 @@ jobs:
         run: pnpm run lint
 
       - name: Test isolated conversation prototype
-        run: pnpm exec tsx --test src/prototype/model.test.ts src/prototype/Conversation.test.tsx src/prototype/integration.test.ts src/prototype/demoAccount.test.ts src/prototype/stagingLogic.test.tsx src/prototype/familyAccountModel.test.tsx src/prototype/familyPlanSteps.test.tsx src/prototype/originalRuntime.test.tsx src/prototype/productionChat.test.ts src/prototype/membershipPresentation.test.tsx
+        run: pnpm exec tsx --test src/prototype/model.test.ts src/prototype/Conversation.test.tsx src/prototype/integration.test.ts src/prototype/demoAccount.test.ts src/prototype/stagingLogic.test.tsx src/prototype/familyAccountModel.test.tsx src/prototype/familyPlanSteps.test.tsx src/prototype/originalRuntime.test.tsx src/prototype/productionChat.test.ts src/prototype/membershipPresentation.test.tsx src/prototype/membershipBillingSandbox.test.tsx
 
       - name: Test original chat client over isolated HTTP and PostgreSQL with fake providers
         run: node scripts/test-chat-original-runtime.mjs 55439 --isolated-postgres --production-csp
 
       - name: Test concurrent workout program saves over isolated HTTP and PostgreSQL
-        run: node scripts/test-workout-program-sync.mjs 55439 --isolated-postgres
+        run: |
+          for attempt in 1 2 3; do
+            node scripts/test-workout-program-sync.mjs 55439 --isolated-postgres
+          done
       - name: Test automatic member freeze over isolated HTTP and PostgreSQL without providers
         run: |
           node scripts/test-membership-freeze.mjs 55439 --isolated-postgres
@@ -98,11 +101,17 @@ jobs:
       - name: Test lightweight state polling and access over isolated HTTP and PostgreSQL
         run: node scripts/test-state-loading.mjs 55439 --isolated-postgres
 
+      - name: Test targeted state performance, atomic identity delta and legacy rollback compatibility
+        run: node scripts/test-state-performance.mjs 55439 --isolated-postgres
+
       - name: Test safe connection recovery, version prompts and no mutation replay
         run: |
           pnpm exec tsx --test src/data/connectionRecovery.test.ts src/components/ConnectionRecoveryNotice.test.tsx
           node scripts/test-chat-original-runtime.mjs 55439 --isolated-postgres --strict-provider --production-client --production-chat --recovery-network --production-csp
           node scripts/test-chat-original-runtime.mjs 55439 --isolated-postgres --strict-provider --production-client --production-chat --recovery-network --production-csp --individual
+
+      - name: Test isolated demo staff credentials and trainee account isolation
+        run: node scripts/test-demo-staff-auth.mjs
 
       - name: Test durable zero-charge card replacement with isolated SQL and fake providers
         run: node scripts/test-recurring-card-update.mjs 55439 --isolated-postgres

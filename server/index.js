@@ -1,4 +1,6 @@
 import { handleWorkoutAi, resolveOpenAiApiKey } from './workout-ai.js';
+import { CALENDAR_VIEWER, viewerRouteAllowed } from './calendar-viewer.js';
+import {changedAccountUsers} from './account-identity-sync.js';
 import {withRequestTiming,measureRequestStage} from './request-timing.js';
 import { dispatchStateChangePushes, isPushConfigured, sendPushToUsers, validatePushSubscription } from './push.js';
 import { appendUserChangeMessages } from './user-change-messages.js';
@@ -1939,11 +1941,15 @@ const handleApi = async (request, env, url) => {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
   try {
     const clubId = env.CLUB_ID || 'baly-wellness';
-    const getIdentity = async ({ allowIncomplete = false } = {}) => {
+    const getIdentity = async ({ allowIncomplete = false, allowViewer = false } = {}) => {
       const session = await getAuthenticatedSession(request, env.STATE_STORE);
       if (!session) return null;
-      const account = await env.STATE_STORE.getAccount(session.club_id, session.user_id);
+      const account = env.STATE_STORE.getRequestAccount
+        ? await env.STATE_STORE.getRequestAccount(session.club_id,session.user_id,
+          ['/api/admin/delete-user','/api/payments/rivhit/admin/stuck-checkout-release'].includes(url.pathname))
+        : await env.STATE_STORE.getAccount(session.club_id, session.user_id);
       if (!account) return null;
+      if (account.role === CALENDAR_VIEWER && !allowViewer && !viewerRouteAllowed(url.pathname, request.method)) return null;
       // Session restoration already loads the canonical profile below. Other
       // requests only need a fresh access flag, not a second full club snapshot.
       let stateAccess;
@@ -2006,7 +2012,7 @@ const handleApi = async (request, env, url) => {
 
     const userForPhone = (state, phone, account = null) => {
       const matches = (state?.payload?.users || []).filter(user =>
-        normalizeIsraeliMobile(user.phone) === phone && !(state.payload.deletedUserIds || []).includes(user.id));
+        user.role !== CALENDAR_VIEWER && normalizeIsraeliMobile(user.phone) === phone && !(state.payload.deletedUserIds || []).includes(user.id));
       if (account) return matches.find(user => user.id === account.user_id) || null;
       if (matches.length > 1) return null;
       return matches.find(user => user.role === 'TRAINEE') || null;
@@ -2090,6 +2096,7 @@ const handleApi = async (request, env, url) => {
         : [await env.STATE_STORE.getAccountByLogin(clubId, body.login)].filter(Boolean);
       let account = null;
       for (const candidate of candidates) {
+        if (candidate.role === CALENDAR_VIEWER && normalizeLogin(body.login) !== candidate.username_normalized) continue;
         if (await verifyPassword(body.password, candidate.password_hash)) {
           account = candidate;
           break;
@@ -2114,8 +2121,10 @@ const handleApi = async (request, env, url) => {
         return json({ message: 'יש להזין מספר טלפון נייד תקין.' }, 400, headers);
       }
       const existingAccount = await env.STATE_STORE.getAccountByLogin(clubId, phone);
+      if (existingAccount?.role === CALENDAR_VIEWER) return json({ message: 'חשבון צפייה נכנס בשם משתמש וסיסמה בלבד.' }, 403, headers);
       const existingState = await loadClubState(clubId);
       const existingUser = userForPhone(existingState, phone, existingAccount);
+      if (existingUser?.role === CALENDAR_VIEWER) return json({ message: 'חשבון צפייה נכנס בשם משתמש וסיסמה בלבד.' }, 403, headers);
       if (purpose === 'LOGIN' && !existingAccount && !existingUser) {
         return json({ ok: false, registrationRequired: true }, 200, headers);
       }
@@ -2144,7 +2153,7 @@ const handleApi = async (request, env, url) => {
       // only after phone ownership was verified, instead of creating a duplicate.
       const existingAccount = await env.STATE_STORE.getAccountByLogin(clubId, phone);
       const existingUser = userForPhone(state, phone, existingAccount);
-      if (existingAccount || (state.payload.users || []).some(user => normalizeIsraeliMobile(user.phone) === phone)) {
+      if (existingAccount || (state.payload.users || []).some(user => user.role !== CALENDAR_VIEWER && normalizeIsraeliMobile(user.phone) === phone)) {
         if (!existingUser?.registrationIncomplete) return json({ message: 'החשבון כבר רשום. יש להיכנס באמצעות קוד SMS להמשך התהליך.' }, 409, headers);
         if (!existingAccount) await ensurePhoneAccount(existingUser);
         const auth = await createAuthenticatedSession(env.STATE_STORE, clubId, existingUser.id);
@@ -2189,10 +2198,12 @@ const handleApi = async (request, env, url) => {
       const body = await request.json();
       const phone = normalizeIsraeliMobile(body.phone);
       const account = phone ? await env.STATE_STORE.getAccountByLogin(clubId, phone) : null;
+      if (account?.role === CALENDAR_VIEWER) return json({ message: 'חשבון צפייה נכנס בשם משתמש וסיסמה בלבד.' }, 403, headers);
       const verified = phone && await verifyPhoneCode({ store: env.STATE_STORE, env, clubId, phone, purpose: 'LOGIN', code: body.otp });
       if (!verified) return json({ message: 'מספר הטלפון או קוד האימות אינם תקינים.' }, 401, headers);
       const state = await loadClubState(clubId);
       const user = userForPhone(state, phone, account);
+      if (user?.role === CALENDAR_VIEWER) return json({ message: 'חשבון צפייה נכנס בשם משתמש וסיסמה בלבד.' }, 403, headers);
       if (!user) return json({ message: 'חשבון המשתמש אינו קיים בנתוני המועדון.' }, 409, headers);
       if (!account) await ensurePhoneAccount(user);
       const auth = await createAuthenticatedSession(env.STATE_STORE, clubId, user.id);
@@ -2859,9 +2870,13 @@ const handleApi = async (request, env, url) => {
       );
       const existingMessageIds = new Set((mergedBeforeAudit.messages || []).map(message => message.id));
       const generatedMessages = (merged.messages || []).filter(message => !existingMessageIds.has(message.id));
-      const result = await env.STATE_STORE.putClubState(identity.session.club_id, merged, current.revision);
+      const atomicIdentities=env.STATE_STORE.supportsAtomicAccountIdentitySync===true;
+      const result = await env.STATE_STORE.putClubState(identity.session.club_id, merged, current.revision,
+        {syncAccountIdentities:atomicIdentities});
       if (!result.conflict) {
-        for (const user of merged.users || []) {
+        // SQL stores synchronize only the delta under the same state row lock.
+        // Retain delta-only compatibility with older/test store adapters.
+        if(!atomicIdentities && env.STATE_STORE.updateAccountIdentity)for (const user of changedAccountUsers(current.payload.users,merged.users)) {
           if (await env.STATE_STORE.getAccount(identity.session.club_id, user.id)) await env.STATE_STORE.updateAccountIdentity(identity.session.club_id, user);
         }
         await notifyStateChange(current.payload, merged, identity.session.club_id);
@@ -3289,6 +3304,13 @@ const handleApi = async (request, env, url) => {
       return json({ ok: true, payment: updatedPayment }, 200, headers);
     }
     if (request.method === 'POST' && url.pathname === '/api/payments/rivhit/discount/validate') return await handleValidateDiscount(request, env);
+    // These legacy payment handlers authenticate outside getIdentity. Apply the
+    // same viewer boundary before invoking them (and before any provider call).
+    if (request.method === 'POST' && ['/api/payments/rivhit/checkout-recovery', '/api/payments/rivhit/create',
+      '/api/payments/rivhit/verify'].concat(['status', 'create', 'verify', 'cancel'].map(action => `/api/payments/rivhit/family-split/${action}`)).includes(url.pathname)) {
+      const identity = await getIdentity({ allowViewer: true, allowIncomplete: true });
+      if (identity?.account.role === CALENDAR_VIEWER) return json({ message: 'חשבון זה מיועד לצפייה ביומן בלבד.' }, 403, headers);
+    }
     if (request.method === 'POST' && url.pathname === '/api/payments/rivhit/checkout-recovery') return await handleCheckoutRecovery(request, env);
     if (request.method === 'POST' && url.pathname === '/api/payments/rivhit/create') return await handleCreatePayment(request, env);
     if (request.method === 'POST' && /^\/api\/payments\/rivhit\/family-split\/(status|create|verify|cancel)$/.test(url.pathname)) return await handleFamilySplit(request, env, url.pathname.split('/').pop());

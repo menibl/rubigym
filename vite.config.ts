@@ -24,6 +24,7 @@ export default defineConfig(() => {
       rollupOptions: { input: {
         main: path.resolve(projectRoot, 'index.html'),
         conversation: path.resolve(projectRoot, 'conversation-prototype.html'),
+        billingSandbox: path.resolve(projectRoot, 'billing-sandbox.html'),
       } },
     } : undefined,
     plugins: [react(), tailwindcss()],
