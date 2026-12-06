@@ -133,7 +133,7 @@ export function Conversation({initialState,embedded=false,storageKey=STORAGE_KEY
       onInput={e=>update({[key]:e.currentTarget.value})} onChange={e=>update({[key]:e.target.value})}/>
   </label>;
 
-  return <div className={`lab ${embedded ? 'embedded':''}`} dir="rtl">
+  return <div className={`lab ${embedded ? 'embedded':''}`} dir="rtl" data-recovery-protected="true">
     {!embedded && <header className="lab-header"><a href={`${import.meta.env?.BASE_URL || '/rubigym/'}index.html`}>← הממשק הקיים</a><span className="wordmark">BW <small>BALY WELLNESS</small></span><span className="lab-tag">מעבדת חוויית משתמש</span></header>}
     <details className="demo-notice"><summary>נתוני דמה בלבד · ללא חיובים או SMS</summary><p>אין שינוי בחשבון אמיתי. {onCreateDemoAccount ? 'בסיום אפשר לשמור חשבון דמה בדפדפן הזה ולהיכנס אליו.':'הבחירות הן הדמיה בלבד.'} אין להשתמש בסיסמה אמיתית. כל המחירים להמחשה.</p></details>
     <main className="lab-layout">

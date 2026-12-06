@@ -608,7 +608,7 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({ users, discountCodes, 
 
   const AuthSurface=stagingLogicEnabled() && screen==='register' ? StagingRegistrationSurface:'main';
   return (
-    <AuthSurface className="auth-gateway" dir="rtl">
+    <AuthSurface className="auth-gateway" dir="rtl" data-recovery-protected={screen==='register' || paymentStarting ? 'true':undefined}>
       <section className="auth-panel">
         {landingUrl && <a className="auth-back" href={landingUrl}><ArrowLeft size={18} /> חזרה לדף המועדון</a>}
         <RubisLogo size={145} className="auth-panel-logo" />
@@ -630,13 +630,13 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({ users, discountCodes, 
             </div>
 
             {loginMethod === 'password' ? (
-              <form onSubmit={handlePasswordLogin} className="auth-form">
+              <form onSubmit={handlePasswordLogin} className="auth-form" data-recovery-disposable="true">
                 <label>שם משתמש או אימייל<input value={username} onChange={event => setUsername(event.target.value)} autoComplete="username" placeholder="שם משתמש או name@example.com" /></label>
                 <label>סיסמה<input type="password" value={password} onChange={event => setPassword(event.target.value)} autoComplete="current-password" /></label>
                 <button className="auth-primary" type="submit" disabled={authPending}>{authPending ? 'מתחבר…' : 'כניסה'}</button>
               </form>
             ) : (
-              <form onSubmit={handlePhoneLogin} className="auth-form">
+              <form onSubmit={handlePhoneLogin} className="auth-form" data-recovery-disposable="true">
                 <label>מספר טלפון<input inputMode="tel" value={phone} onChange={event => { setPhone(event.target.value); setOtpSent(false); setOtp(''); }} placeholder="05X-XXXXXXX" /></label>
                 {otpSent && <label>קוד אימות<input inputMode="numeric" maxLength={demoMode ? 4 : 6} value={otp} onChange={event => setOtp(event.target.value.replace(/\D/g, ''))} placeholder={demoMode ? '1111' : '6 ספרות'} /></label>}
                 <button className="auth-primary" type="submit" disabled={authPending}>{authPending ? (otpSent ? 'מאמת…' : 'שולח…') : otpSent ? 'אימות וכניסה' : 'שליחת קוד SMS'}</button>

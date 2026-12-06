@@ -1,4 +1,4 @@
-const BALY_RELEASE = '20260904-reliable-push';
+const BALY_RELEASE = '20261206-safe-update-notices';
 
 const urlBase64ToBytes = (value) => {
   const padded = `${value}${'='.repeat((4 - value.length % 4) % 4)}`.replace(/-/g, '+').replace(/_/g, '/');
@@ -14,8 +14,9 @@ self.addEventListener('activate', (event) => {
     await self.clients.claim();
     const windows = await self.clients.matchAll({type: 'window', includeUncontrolled: true});
     await Promise.all(windows.map(async client => {
-      client.postMessage({type: 'BALY_RELEASE_UPDATED', release: BALY_RELEASE});
-      if (client.navigate) await client.navigate(client.url);
+      client.postMessage({type: 'BALY_RELEASE_AVAILABLE', release: BALY_RELEASE});
+      // The visible app offers an explicit guarded update. Never navigate an
+      // open editor or checkout merely because this worker was activated.
     }));
   })());
 });
