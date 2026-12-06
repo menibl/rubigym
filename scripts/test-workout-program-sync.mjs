@@ -18,7 +18,7 @@ const identity=(await admin.query('SELECT current_user AS role,current_database(
 assert.equal(identity.role,'gymflow_test');assert.equal(identity.db,'postgres');assert.match(identity.version,/PostgreSQL 17\./);
 await admin.query(`CREATE DATABASE "${database}"`);
 const store=await createDatabaseStore(`postgresql://gymflow_test@127.0.0.1:${port}/${database}`,'false');
-let origin,requests=0,externalAttempts=0;
+let origin,requests=0,externalAttempts=0,result;
 const originalFetch=globalThis.fetch;
 const env={STATE_STORE:store,CLUB_ID:'isolated-program-sync'};
 const server=createServer(async(req,res)=>{
@@ -90,11 +90,18 @@ try{
   assert.ok(racedFinal.payload.workoutPlans.some(item=>item.id==='parallel-personal'));
   assert.ok(racedFinal.payload.groupWorkoutPrograms.some(item=>item.id==='parallel-group'));
   assert.equal(externalAttempts,0);
-  console.log(JSON.stringify({ok:true,requests,externalAttempts,checks:['concurrent personal/group creation preserved','legacy stale retry blocked',
-    'independent fields merged','conflicting exercises rejected without writing','intentional deletion with exact baseline','simultaneous HTTP writes retain both devices programs after retry']},null,2));
+  result={ok:true,requests,externalAttempts,checks:['concurrent personal/group creation preserved','legacy stale retry blocked',
+    'independent fields merged','conflicting exercises rejected without writing','intentional deletion with exact baseline','simultaneous HTTP writes retain both devices programs after retry']};
 }finally{
   globalThis.fetch=originalFetch;
   if(server.listening)await new Promise(resolve=>server.close(resolve));
-  await store.close();
-  await admin.query(`DROP DATABASE "${database}" WITH (FORCE)`);await admin.end();
+  try{
+    await store.close();
+    const remaining=await admin.query('SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=$1',[database]);
+    assert.equal(remaining.rows[0].n,0,'Store connections must be closed before dropping the isolated database');
+    assert.match(database,/^gymflow_program_sync_\d+$/);
+    await admin.query(`DROP DATABASE "${database}"`);
+  }finally{await admin.end();}
 }
+// Report success only once the connection/drain/drop checks have passed too.
+console.log(JSON.stringify({...result,cleanup:'all store connections closed; database dropped without FORCE'},null,2));

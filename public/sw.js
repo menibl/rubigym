@@ -14,7 +14,7 @@ self.addEventListener('activate', (event) => {
     await self.clients.claim();
     const windows = await self.clients.matchAll({type: 'window', includeUncontrolled: true});
     await Promise.all(windows.map(async client => {
-      client.postMessage({type: 'BALY_RELEASE_UPDATED', release: BALY_RELEASE});
+      client.postMessage({type: 'BALY_RELEASE_AVAILABLE', release: BALY_RELEASE});
       // The visible app offers an explicit guarded update. Never navigate an
       // open editor or checkout merely because this worker was activated.
     }));
