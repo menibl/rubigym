@@ -52,6 +52,7 @@ import { TraineeDashboard } from './components/TraineeDashboard';
 import { resolveSessionProgram } from './data/sessionProgram';
 import { homeGroupSessions } from '../shared/group-program-access.js';
 import { AuthGateway } from './components/AuthGateway';
+import {registerRecoveryGuard} from './data/connectionRecovery';
 import {STAGING_CONVERSATION_ENABLED} from './prototype/integration';
 import { PublicLandingPage } from './components/PublicLandingPage';
 import { RubisLogo } from './components/RubisLogo';
@@ -147,6 +148,8 @@ export default function App() {
   const [programSaveConflict,setProgramSaveConflict] = useState('');
   const liveProgramsRef = useRef({workoutPlans,groupWorkoutPrograms});
   const programConflictDraftRef = useRef<Record<string,unknown>|null>(null);
+  useEffect(()=>registerRecoveryGuard(()=>Boolean(savingClubStateRef.current || pendingClubStateRef.current
+    || localEditsPendingRef.current || programSaveBlockedRef.current || programConflictDraftRef.current)),[]);
 
   // Async builders/media uploads can finish with props captured before a server
   // refresh. Merge their actual intent against that render's base, not against

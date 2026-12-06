@@ -19,6 +19,8 @@ const individual=process.argv.includes('--individual');
 const productionClient=process.argv.includes('--production-client');
 const productionChat=process.argv.includes('--production-chat');
 const productionCsp=process.argv.includes('--production-csp');
+const recoveryFault=process.argv.includes('--recovery-network');
+assert.ok(!recoveryFault || strict,'Network recovery fixture requires explicit pending/completion evidence');
 // Reuse the exact production policy, including its prohibition on inline CSS.
 // This affects only the isolated fixture server, never production configuration.
 const caddySource=await readFile(resolve(root,'deploy/Caddyfile'),'utf8');
@@ -47,6 +49,11 @@ const catalog=[{id:'OPEN_GYM',label:'Fixture Open',price:281,active:true,categor
   {id:'DUO_TRAINING',label:'Fixture Duo',price:141,active:true,category:'ADD_ON',paymentMode:'ONE_TIME',billingPeriod:'SESSION_PACK',supportsTrainingCard:true}];
 await store.putClubState('isolated-chat',{users:[],payments:[],messages:[],settings:{membershipPlans:catalog},discountCodes:[{id:'fixture-discount',code:'SAVE13',discountPercent:13,isSingleUse:true,isUsed:false}]},0);
 let origin,providerCreates=0,providerReads=0,externalAttempts=0,httpRequests=0,quoteRequests=0,cookie='',assigned='';
+let dropNextCreateResponse=false,reloads=0;
+// Even the auto-completing fixture must stay unpaid while the test is checking
+// simultaneous page creation/back navigation. Otherwise one caller can observe
+// a fictitious completed sale before the first caller even records its page.
+let autoComplete=false;
 const signed=new Map(),redirects=new Map(),finished=new Set(),timingRecords=[];
 const env={STATE_STORE:store,CLUB_ID:'isolated-chat',REQUEST_TIMING_LOG:record=>timingRecords.push(record),SMS_TEST_MODE:'true',SMS_OTP_SIGNING_SECRET:'isolated-fixture-only-signing-value',
   RIVHIT_ENVIRONMENT:'test',RIVHIT_GROUP_PRIVATE_TOKEN:'isolated-fixture-only',RIVHIT_RECURRING_GROUP_PRIVATE_TOKEN:'isolated-fixture-only',
@@ -62,7 +69,7 @@ const env={STATE_STORE:store,CLUB_ID:'isolated-chat',REQUEST_TIMING_LOG:record=>
     }
     providerReads++;
     if(url.endsWith('/RecurringSaleList'))return Response.json({RecurringSales:[]});
-    if(url.endsWith('/SaleDetails')){const id=body.SalePrivateToken || body.SaleId;return Response.json({Status:0,data:(serve || strict) && !finished.has(id) ? []:[signed.get(id)]});}
+    if(url.endsWith('/SaleDetails')){const id=body.SalePrivateToken || body.SaleId;return Response.json({Status:0,data:(serve || strict || !autoComplete) && !finished.has(id) ? []:[signed.get(id)]});}
     if(url.endsWith('/Verify'))return Response.json({Status:'VERIFIED'});
     throw new Error('Unrecognized fake-provider operation');
   }};
@@ -71,6 +78,9 @@ const server=createServer(async(req,res)=>{
   if(productionCsp)res.setHeader('Content-Security-Policy',csp);
   try{
     const url=new URL(req.url,origin);
+    if(!serve && url.pathname==='/index.html'){
+      res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store'});res.end('<!doctype html><title>Isolated fixture</title>');return;
+    }
     if(serve && url.pathname==='/__mock_checkout'){
       const reference=new URL(url.searchParams.get('reference') || 'https://invalid.test/');
       const id=reference.pathname.split('/').pop();
@@ -103,7 +113,7 @@ if(serve){
 }
 const fakeStorage=()=>{const values=new Map();return{getItem:key=>values.get(key) ?? null,setItem:(key,value)=>values.set(key,String(value)),removeItem:key=>values.delete(key)};};
 globalThis.localStorage=fakeStorage();globalThis.sessionStorage=fakeStorage();
-globalThis.window={location:{origin,hostname:'127.0.0.1',href:origin+'/',assign(url){assert.equal(new URL(url).origin,productionClient ? 'https://testicredit.rivhit.co.il':origin);assigned=url;},reload(){}},
+globalThis.window={location:{origin,hostname:'127.0.0.1',href:origin+'/',assign(url){assert.equal(new URL(url).origin,productionClient ? 'https://testicredit.rivhit.co.il':origin);assigned=url;},reload(){reloads++;}},
   history:{replaceState(_state,_title,url){window.location.href=new URL(url,origin).href;}},confirm:()=>true,alert:()=>{},dispatchEvent:()=>{}};
 globalThis.fetch=async(input,init={})=>{
   const url=new URL(typeof input==='string' ? input:input.url || input.href);
@@ -112,10 +122,13 @@ globalThis.fetch=async(input,init={})=>{
   if(url.pathname==='/api/payments/rivhit/create' && init.body && JSON.parse(init.body).quoteOnly)quoteRequests++;
   const response=await originalFetch(url,{...init,headers:{...Object.fromEntries(new Headers(init.headers)),...(cookie ? {Cookie:cookie}:{})}});
   const set=response.headers.get('Set-Cookie');if(set)cookie=set.split(';')[0];
+  if(dropNextCreateResponse && url.pathname==='/api/payments/rivhit/family-split/create' && response.ok){
+    dropNextCreateResponse=false;await response.body?.cancel();throw new TypeError('Fixture response lost after server commit');
+  }
   return response;
 };
 try{
-  const bundle=await build({stdin:{contents:`export {requestPhoneCode,verifyRegistrationPhone,registerServerUser,registerFamilyMember,getClubState,loginWithPassword} from './src/data/clubServer.ts'; export {requestOriginalCheckoutQuote,refreshOriginalCheckoutQuote,originalQuoteMatchesSelections,startRivhitPayment,continueFamilySplitPayment,getPendingRivhitPayment,clearPendingRivhitPayment} from './src/data/rivhitPayments.ts'; export {chatUiEnabled,chatUiAvailable} from './src/prototype/integration.ts';`,resolveDir:root},bundle:true,write:false,format:'esm',platform:'browser',
+  const bundle=await build({stdin:{contents:`export {requestPhoneCode,verifyRegistrationPhone,registerServerUser,registerFamilyMember,getClubState,loginWithPassword} from './src/data/clubServer.ts'; export {requestOriginalCheckoutQuote,refreshOriginalCheckoutQuote,originalQuoteMatchesSelections,startRivhitPayment,continueFamilySplitPayment,getPendingRivhitPayment,clearPendingRivhitPayment} from './src/data/rivhitPayments.ts'; export {chatUiEnabled,chatUiAvailable} from './src/prototype/integration.ts'; export {connectionRecovery} from './src/data/connectionRecovery.ts';`,resolveDir:root},bundle:true,write:false,format:'esm',platform:'browser',
     define:{'__CONVERSATION_PROTOTYPE__':'false','__CHAT_ORIGINAL_TEST__':String(!productionClient),'__PRODUCTION_CHAT__':String(productionChat),'import.meta.env':JSON.stringify({VITE_APP_MODE:'server',VITE_API_URL:origin,VITE_PAYMENT_API_URL:origin})}});
   const client=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
   assert.equal(client.chatUiEnabled(),!productionClient || productionChat);
@@ -169,7 +182,16 @@ try{
     await assert.rejects(client.startRivhitPayment(request,{...quote,batchId:'missing-fixture-batch'}));
     assert.equal(providerCreates,0,'a retired/replaced batch cannot dispatch');
   }
-  if(useReviewedQuote){
+  if(recoveryFault){
+    dropNextCreateResponse=true;
+    await assert.rejects(client.startRivhitPayment(request,quote),/לא נשלחה שוב/);
+    assert.equal(providerCreates,1);assert.equal(client.getPendingRivhitPayment(),null);
+    assert.equal(client.connectionRecovery.getSnapshot().diagnostic.operation,'PAYMENT');
+    await client.connectionRecovery.probe();assert.equal(client.connectionRecovery.getSnapshot().probe,'reachable');
+    client.connectionRecovery.offerUpdate();assert.equal(reloads,0);assert.equal(providerCreates,1);
+    // Explicit user continuation, not a transport retry. Reuse server evidence.
+    await client.startRivhitPayment(request,quote);assert.equal(providerCreates,1);
+  }else if(useReviewedQuote){
     const parallel=await Promise.allSettled([client.startRivhitPayment(request,quote),client.startRivhitPayment(request,quote)]);
     assert.ok(parallel.some(result=>result.status==='fulfilled'));
   }else await client.startRivhitPayment(request);
@@ -194,6 +216,7 @@ try{
     assert.equal(client.getPendingRivhitPayment().familySplitBatchId,savedPending.familySplitBatchId);
     finished.add('fixture-sale-1'); // Explicit simulated provider completion, not creation of its page.
   }
+  autoComplete=true;
   await client.continueFamilySplitPayment(pending.familySplitBatchId,payer.id,pending.familySplitItemId);
   assert.equal(providerCreates,2); // the distinct one-time group, not a duplicate series
   const second=client.getPendingRivhitPayment();assert.notEqual(second.familySplitItemId,pending.familySplitItemId);
@@ -218,7 +241,7 @@ try{
   assert.equal(nextReview.items.find(item=>item.recurring).status,'EXISTING_RECURRING');
   assert.equal(providerCreates,2);assert.equal(externalAttempts,0);
   console.log(JSON.stringify({ok:true,database,scenario:individual ? 'individual mixed':'family mixed',strictProvider:strict,clientBuild:productionClient ? 'production flags':'isolated chat',productionChatEnabled:productionClient ? client.chatUiEnabled():undefined,httpRequests,fakeProviderCreates:providerCreates,fakeProviderReads:providerReads,externalAttempts,
-    checks:['client registration and fake OTP over HTTP',individual ? 'individual account and birth date persisted in PostgreSQL':'birth dates and family addition persisted in PostgreSQL',productionClient ? 'production demo fences off; external URL recorded only, never visited':'old/chat interface flags','original server cents and discounts','mixed recurring/one-off continuation','abandoned checkout resumes the identical URL without duplicate',...(strict ? ['no benefits before explicit fake completion','resume after lost pending reference']:[]),'pending-first-charge vs paid semantics','personal/duo beneficiary balances','duplicate verification idempotent']},null,2));
+    checks:['client registration and fake OTP over HTTP',individual ? 'individual account and birth date persisted in PostgreSQL':'birth dates and family addition persisted in PostgreSQL',productionClient ? 'production demo fences off; external URL recorded only, never visited':'old/chat interface flags','original server cents and discounts','mixed recurring/one-off continuation','abandoned checkout resumes the identical URL without duplicate',...(strict ? ['no benefits before explicit fake completion','resume after lost pending reference']:[]),...(recoveryFault ? ['lost committed response is not replayed; probe/update never refresh or create another page']:[]),'pending-first-charge vs paid semantics','personal/duo beneficiary balances','duplicate verification idempotent']},null,2));
 }catch(error){console.error('Connected runtime test failed:',error.message);process.exitCode=1;}finally{
   globalThis.fetch=originalFetch;await new Promise(resolve=>server.close(resolve));await store.close();
 }

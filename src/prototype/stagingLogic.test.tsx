@@ -131,7 +131,8 @@ test('registered field/health DTO and checkout callbacks remain the original pat
   assert.match(membership,/<HomeMembershipSummary user=\{activeUser\} payments=\{payments\} plans=\{membershipPlanConfigs\}/);
   const payments=readFileSync(new URL('../data/rivhitPayments.ts',import.meta.url),'utf8');
   assert.match(payments,/if\(STAGING_CONVERSATION_ENABLED\)\{await \(await import\('\.\.\/prototype\/stagingCheckout'\)\)\.previewStagingCheckout\(request\);return;\}/);
-  assert.match(payments,/if\(STAGING_CONVERSATION_ENABLED\) throw[\s\S]*?return globalThis.fetch/);
+  assert.match(payments,/if\(STAGING_CONVERSATION_ENABLED\) throw[\s\S]*?assertOriginalTestUrl[\s\S]*?return recoveryFetch/);
+  assert.match(readFileSync(new URL('../data/connectionRecovery.ts',import.meta.url),'utf8'),/fetch:\(input,init\)=>globalThis.fetch\(input,init\)/);
   const service=readFileSync(new URL('../data/clubServer.ts',import.meta.url),'utf8');
   assert.match(service,/if\(STAGING_CONVERSATION_ENABLED\) throw[\s\S]*?const response = await fetch/);
   const preview=readFileSync(new URL('stagingCheckout.ts',import.meta.url),'utf8');
