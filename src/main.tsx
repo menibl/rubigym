@@ -48,7 +48,7 @@ const checkForNewRelease = async () => {
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('message', event => {
-    if (event.data?.type === 'BALY_RELEASE_UPDATED') void checkForNewRelease();
+    if (event.data?.type === 'BALY_RELEASE_AVAILABLE' || event.data?.type === 'BALY_RELEASE_UPDATED') void checkForNewRelease();
   });
 }
 window.addEventListener('online', () => void checkForNewRelease());
