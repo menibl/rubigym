@@ -17,3 +17,16 @@ test('identity persistence only updates an existing changed row and never includ
   assert.match(query,/IS DISTINCT FROM/);assert.doesNotMatch(query,/INSERT|password_hash/);
   assert.equal(params[6].password,undefined);assert.equal(params[6].passwordHash,undefined);
 });
+
+test('viewer shares trainee contacts in profile but identity sync never indexes them for login',async()=>{
+  const contacts={email:'same@example.test',phone:'0501234567'};
+  for(const role of ['TRAINEE','CALENDAR_VIEWER']){
+    let params;
+    await persistAccountIdentity({query:async(_sql,values)=>{params=values;}},'fixture-club',
+      {id:role,role,username:role==='TRAINEE'?'or-eitan':'אור איתן מאמן',...contacts});
+    assert.equal(params[3],role==='TRAINEE'?contacts.email:null);
+    assert.equal(params[4],role==='TRAINEE'?contacts.phone:null);
+    assert.equal(params[6].email,contacts.email);
+    assert.equal(params[6].phone,contacts.phone);
+  }
+});

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Gender, User } from '../types';
+import { Gender, User, UserRole } from '../types';
 import { assignTraineeFamily } from '../../shared/admin-trainees.js';
 import { prepareProfileImage } from '../utils/profileImage';
 import { hasFullPersonName } from '../../shared/person-name.js';
@@ -29,7 +29,7 @@ export function AdminTraineeEditor({ user, users, onSave, onClose }: {
       if (draft.username.trim() !== (user.username || '')) validateUsernameChange(users, user.id, draft.username);
       const normalizedPhone = draft.phone.replace(/\D/g, '').replace(/^972/, '0');
       if (draft.phone && !/^05\d{8}$/.test(normalizedPhone)) throw new Error('יש להזין מספר נייד ישראלי תקין.');
-      if (users.some(member => member.id !== user.id && ((draft.username && member.username?.toLowerCase() === draft.username.trim().toLowerCase()) || (normalizedPhone && member.phone?.replace(/\D/g, '').replace(/^972/, '0') === normalizedPhone)))) throw new Error('שם המשתמש או הטלפון שייכים למשתמש אחר.');
+      if (users.some(member => member.id !== user.id && ((draft.username && member.username?.toLowerCase() === draft.username.trim().toLowerCase()) || (member.role !== UserRole.CALENDAR_VIEWER && normalizedPhone && member.phone?.replace(/\D/g, '').replace(/^972/, '0') === normalizedPhone)))) throw new Error('שם המשתמש או הטלפון שייכים למשתמש אחר.');
       const today = new Date();
       const birth = draft.birthDate ? new Date(`${draft.birthDate}T00:00:00`) : null;
       if (birth && (!Number.isFinite(birth.getTime()) || birth > today)) throw new Error('תאריך הלידה אינו תקין.');
@@ -37,7 +37,7 @@ export function AdminTraineeEditor({ user, users, onSave, onClose }: {
       const updated = users.map(member => member.id === user.id ? { ...member, imageUrl, name: draft.name.trim(), username: draft.username.trim(), email: draft.email.trim().toLowerCase(), phone: normalizedPhone, gender: draft.gender, birthDate: draft.birthDate || undefined, age } : member);
       const linked = assignTraineeFamily(updated, user.id, draft.payerId);
       const edited = linked.find(member => member.id === user.id);
-      if (draft.email && linked.some(member => member.id !== user.id && member.email?.toLowerCase() === draft.email.trim().toLowerCase() && (!edited.familyId || member.familyId !== edited.familyId))) throw new Error('כתובת הדוא״ל שייכת למשתמש מחוץ למשפחה.');
+      if (draft.email && linked.some(member => member.id !== user.id && member.role !== UserRole.CALENDAR_VIEWER && member.email?.toLowerCase() === draft.email.trim().toLowerCase() && (!edited.familyId || member.familyId !== edited.familyId))) throw new Error('כתובת הדוא״ל שייכת למשתמש מחוץ למשפחה.');
       setSaving(true);
       if (draft.username.trim() !== (user.username || '')) await renameTraineeUsername(user.id, draft.username.trim());
       onSave(linked);

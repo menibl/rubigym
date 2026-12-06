@@ -335,7 +335,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const email = newCoach.email.trim().toLowerCase();
     const password = newCoach.password.trim();
     if (!name || !username || (!newCoachReadOnly && !email) || password.length < 8) return;
-    if (users.some(user => [user.username, user.email].filter(Boolean).some(value => value?.trim().toLowerCase() === username.toLowerCase() || value?.trim().toLowerCase() === email))) {
+    if (users.some(user => [user.username, user.email, user.phone].filter(Boolean).some(value => value?.trim().toLowerCase() === username.toLowerCase())
+      || (!newCoachReadOnly && email && user.role !== UserRole.CALENDAR_VIEWER && user.email?.trim().toLowerCase() === email))) {
       window.alert('שם המשתמש או כתובת האימייל כבר קיימים במערכת.');
       return;
     }
@@ -344,8 +345,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       name,
       username,
       password,
-      email: newCoachReadOnly ? '' : email,
-      phone: newCoachReadOnly ? '' : newCoach.phone.trim(),
+      email,
+      phone: newCoach.phone.trim(),
       role: newCoachReadOnly ? UserRole.CALENDAR_VIEWER : UserRole.COACH,
       gender: Gender.ALL,
       age: 0,
@@ -1407,14 +1408,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             {showAddCoach && (
               <form onSubmit={handleAddCoach} className="rounded-2xl border border-indigo-200 bg-indigo-50 p-4">
                 <label className="mb-3 flex min-h-11 items-center gap-2 text-sm font-bold"><input type="checkbox" checked={newCoachReadOnly} onChange={event => setNewCoachReadOnly(event.target.checked)} />צפייה ביומן ובנרשמים בלבד — ללא עריכה או כספים</label>
-                {newCoachReadOnly && <p className="mb-3 text-sm">חשבון נפרד בשם משתמש וסיסמה בלבד. אין לשנות את תפקיד חשבון המתאמן הקיים.</p>}
+                {newCoachReadOnly && <p className="mb-3 text-sm">חשבון נפרד בשם משתמש וסיסמה בלבד, למשל ״אור איתן מאמן״. אפשר להשתמש בטלפון ובדוא״ל של חשבון המתאמן לצורכי קשר בלבד — הכניסה באמצעותם תישאר לחשבון המתאמן. אין לשנות את תפקיד חשבון המתאמן הקיים.</p>}
                 <div className="mb-3"><h3 className="text-sm font-black text-indigo-950">פרטי המאמן החדש</h3>{!newCoachReadOnly && <p className="mt-1 text-[11px] text-indigo-700">המאמן יקבל יומן, אימונים, תוכניות אישיות וקבוצתיות והודעות בלבד. הגדרות המועדון, משתמשים ותשלומים יישארו למנהל.</p>}</div>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                   <input required value={newCoach.name} onChange={event => setNewCoach(current => ({ ...current, name: event.target.value }))} placeholder="שם מלא" className="rounded-xl border border-indigo-200 bg-white px-3 py-2.5 text-xs" />
                   <input required value={newCoach.username} onChange={event => setNewCoach(current => ({ ...current, username: event.target.value }))} placeholder="שם משתמש" className="rounded-xl border border-indigo-200 bg-white px-3 py-2.5 text-xs" />
                   <input required minLength={8} type="password" value={newCoach.password} onChange={event => setNewCoach(current => ({ ...current, password: event.target.value }))} placeholder="סיסמה, לפחות 8 תווים" className="rounded-xl border border-indigo-200 bg-white px-3 py-2.5 text-xs" />
-                  {!newCoachReadOnly && <input value={newCoach.phone} onChange={event => setNewCoach(current => ({ ...current, phone: event.target.value }))} placeholder="טלפון" className="rounded-xl border border-indigo-200 bg-white px-3 py-2.5 text-xs" />}
-                  {!newCoachReadOnly && <input required type="email" value={newCoach.email} onChange={event => setNewCoach(current => ({ ...current, email: event.target.value }))} placeholder="דוא״ל" autoComplete="email" className="rounded-xl border border-indigo-200 bg-white px-3 py-2.5 text-xs" />}
+                  <input value={newCoach.phone} onChange={event => setNewCoach(current => ({ ...current, phone: event.target.value }))} placeholder={newCoachReadOnly ? 'טלפון לקשר בלבד (אפשר זהה למתאמן)' : 'טלפון'} className="rounded-xl border border-indigo-200 bg-white px-3 py-2.5 text-xs" />
+                  <input required={!newCoachReadOnly} type="email" value={newCoach.email} onChange={event => setNewCoach(current => ({ ...current, email: event.target.value }))} placeholder={newCoachReadOnly ? 'דוא״ל לקשר בלבד (אפשר זהה למתאמן)' : 'דוא״ל'} autoComplete="email" className="rounded-xl border border-indigo-200 bg-white px-3 py-2.5 text-xs" />
                 </div>
                 <div className="mt-3 flex gap-2"><button type="submit" className="rounded-xl bg-indigo-700 px-5 py-2.5 text-xs font-black text-white">צור חשבון מאמן</button><button type="button" onClick={() => setShowAddCoach(false)} className="rounded-xl border border-indigo-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-600">ביטול</button></div>
               </form>

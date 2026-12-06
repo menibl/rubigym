@@ -407,7 +407,7 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({ users, discountCodes, 
       setError('שם המשתמש כבר תפוס.');
       return;
     }
-    if (users.some(item => item.id !== registrationUserId && item.email?.trim().toLowerCase() === normalizedEmail)) {
+    if (users.some(item => item.id !== registrationUserId && item.role !== UserRole.CALENDAR_VIEWER && item.email?.trim().toLowerCase() === normalizedEmail)) {
       setError('כתובת האימייל כבר רשומה. ניתן לעבור למסך הכניסה.');
       return;
     }

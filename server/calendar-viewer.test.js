@@ -31,6 +31,8 @@ test('viewer account credentials do not index phone/email and preserve the train
   const account = await accountFromUser('baly-wellness', { ...viewer, email: 'ignored@example.test', phone: '0501234567' }, 'fixture-password');
   assert.equal(account.username, 'calendar-observer');
   assert.equal(account.email, ''); assert.equal(account.phone, '');
+  assert.equal(account.profile.email, 'ignored@example.test');
+  assert.equal(account.profile.phone, '0501234567');
   assert.equal(payload.users[1].role, 'TRAINEE');
 });
 
@@ -95,4 +97,21 @@ test('viewer cannot request or complete phone authentication even with legacy co
     }), { STATE_STORE: f.store });
     assert.equal(response.status, 403);
   }
+});
+
+test('shared viewer contact does not make existing trainee phone lookup ambiguous', async () => {
+  const shared={email:'same@example.test',phone:'0501234567'};
+  const trainee={id:'or-trainee',name:'Or Eitan',role:'TRAINEE',...shared};
+  let challenges=0;
+  const response=await worker.fetch(new Request('https://club.test/api/auth/request-phone-code',{
+    method:'POST',body:JSON.stringify({phone:shared.phone,purpose:'LOGIN'})
+  }),{SMS_TEST_MODE:'true',SMS_OTP_SIGNING_SECRET:'isolated-fixture-secret-at-least-32-characters',STATE_STORE:{
+    // Also covers a trainee whose phone account index has not been created yet.
+    getAccountByLogin:async()=>null,
+    getClubState:async()=>({payload:{users:[{...viewer,...shared},trainee]},revision:1}),
+    getOtpRequestStats:async()=>({requestsLastHour:0,lastRequestedAt:null}),
+    createOtpChallenge:async()=>{challenges++;}
+  }});
+  assert.equal(response.status,202,await response.text());
+  assert.equal(challenges,1);
 });

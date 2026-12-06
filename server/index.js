@@ -2012,7 +2012,7 @@ const handleApi = async (request, env, url) => {
 
     const userForPhone = (state, phone, account = null) => {
       const matches = (state?.payload?.users || []).filter(user =>
-        normalizeIsraeliMobile(user.phone) === phone && !(state.payload.deletedUserIds || []).includes(user.id));
+        user.role !== CALENDAR_VIEWER && normalizeIsraeliMobile(user.phone) === phone && !(state.payload.deletedUserIds || []).includes(user.id));
       if (account) return matches.find(user => user.id === account.user_id) || null;
       if (matches.length > 1) return null;
       return matches.find(user => user.role === 'TRAINEE') || null;
@@ -2153,7 +2153,7 @@ const handleApi = async (request, env, url) => {
       // only after phone ownership was verified, instead of creating a duplicate.
       const existingAccount = await env.STATE_STORE.getAccountByLogin(clubId, phone);
       const existingUser = userForPhone(state, phone, existingAccount);
-      if (existingAccount || (state.payload.users || []).some(user => normalizeIsraeliMobile(user.phone) === phone)) {
+      if (existingAccount || (state.payload.users || []).some(user => user.role !== CALENDAR_VIEWER && normalizeIsraeliMobile(user.phone) === phone)) {
         if (!existingUser?.registrationIncomplete) return json({ message: 'החשבון כבר רשום. יש להיכנס באמצעות קוד SMS להמשך התהליך.' }, 409, headers);
         if (!existingAccount) await ensurePhoneAccount(existingUser);
         const auth = await createAuthenticatedSession(env.STATE_STORE, clubId, existingUser.id);

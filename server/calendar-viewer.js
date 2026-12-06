@@ -1,5 +1,11 @@
 export const CALENDAR_VIEWER = 'CALENDAR_VIEWER';
 
+// Shared contact details are profile data, not login aliases for this role.
+export const accountLoginContacts = user => ({
+  email: user.role === CALENDAR_VIEWER ? null : String(user.email || '').trim().toLowerCase() || null,
+  phone: user.role === CALENDAR_VIEWER ? null : String(user.phone || '').replace(/\D/g, '') || null
+});
+
 export const viewerRouteAllowed = (path, method) =>
   (method === 'GET' && ['/api/bootstrap', '/api/auth/session', '/api/state'].includes(path))
   || (method === 'POST' && path === '/api/auth/logout');
