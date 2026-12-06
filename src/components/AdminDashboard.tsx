@@ -263,6 +263,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const debtTrainees = activeDebtTrainees(users);
   const [showAddCoach, setShowAddCoach] = useState(false);
   const [newCoach, setNewCoach] = useState({ name: '', username: '', password: '', phone: '', email: '' });
+  const [newCoachReadOnly, setNewCoachReadOnly] = useState(false);
   const [sessionSearch, setSessionSearch] = useState('');
   const [sessionViewMode, setSessionViewMode] = useState<'CALENDAR' | 'TABLE'>('CALENDAR');
   const [penaltySearch, setPenaltySearch] = useState('');
@@ -333,8 +334,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const username = newCoach.username.trim();
     const email = newCoach.email.trim().toLowerCase();
     const password = newCoach.password.trim();
-    if (!name || !username || !email || password.length < 8) return;
-    if (users.some(user => [user.username, user.email].filter(Boolean).some(value => value?.trim().toLowerCase() === username.toLowerCase() || value?.trim().toLowerCase() === email))) {
+    if (!name || !username || (!newCoachReadOnly && !email) || password.length < 8) return;
+    if (users.some(user => [user.username, user.email, user.phone].filter(Boolean).some(value => value?.trim().toLowerCase() === username.toLowerCase())
+      || (!newCoachReadOnly && email && user.role !== UserRole.CALENDAR_VIEWER && user.email?.trim().toLowerCase() === email))) {
       window.alert('שם המשתמש או כתובת האימייל כבר קיימים במערכת.');
       return;
     }
@@ -345,7 +347,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       password,
       email,
       phone: newCoach.phone.trim(),
-      role: UserRole.COACH,
+      role: newCoachReadOnly ? UserRole.CALENDAR_VIEWER : UserRole.COACH,
       gender: Gender.ALL,
       age: 0,
       priorityScore: 100,
@@ -355,6 +357,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     };
     onUpdateUsers([coach, ...users]);
     setNewCoach({ name: '', username: '', password: '', phone: '', email: '' });
+    setNewCoachReadOnly(false);
     setShowAddCoach(false);
   };
 
@@ -1404,13 +1407,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             {showAddCoach && (
               <form onSubmit={handleAddCoach} className="rounded-2xl border border-indigo-200 bg-indigo-50 p-4">
-                <div className="mb-3"><h3 className="text-sm font-black text-indigo-950">פרטי המאמן החדש</h3><p className="mt-1 text-[11px] text-indigo-700">המאמן יקבל יומן, אימונים, תוכניות אישיות וקבוצתיות והודעות בלבד. הגדרות המועדון, משתמשים ותשלומים יישארו למנהל.</p></div>
+                <label className="mb-3 flex min-h-11 items-center gap-2 text-sm font-bold"><input type="checkbox" checked={newCoachReadOnly} onChange={event => setNewCoachReadOnly(event.target.checked)} />צפייה ביומן ובנרשמים בלבד — ללא עריכה או כספים</label>
+                {newCoachReadOnly && <p className="mb-3 text-sm">חשבון נפרד בשם משתמש וסיסמה בלבד, למשל ״אור איתן מאמן״. אפשר להשתמש בטלפון ובדוא״ל של חשבון המתאמן לצורכי קשר בלבד — הכניסה באמצעותם תישאר לחשבון המתאמן. אין לשנות את תפקיד חשבון המתאמן הקיים.</p>}
+                <div className="mb-3"><h3 className="text-sm font-black text-indigo-950">פרטי המאמן החדש</h3>{!newCoachReadOnly && <p className="mt-1 text-[11px] text-indigo-700">המאמן יקבל יומן, אימונים, תוכניות אישיות וקבוצתיות והודעות בלבד. הגדרות המועדון, משתמשים ותשלומים יישארו למנהל.</p>}</div>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                   <input required value={newCoach.name} onChange={event => setNewCoach(current => ({ ...current, name: event.target.value }))} placeholder="שם מלא" className="rounded-xl border border-indigo-200 bg-white px-3 py-2.5 text-xs" />
                   <input required value={newCoach.username} onChange={event => setNewCoach(current => ({ ...current, username: event.target.value }))} placeholder="שם משתמש" className="rounded-xl border border-indigo-200 bg-white px-3 py-2.5 text-xs" />
                   <input required minLength={8} type="password" value={newCoach.password} onChange={event => setNewCoach(current => ({ ...current, password: event.target.value }))} placeholder="סיסמה, לפחות 8 תווים" className="rounded-xl border border-indigo-200 bg-white px-3 py-2.5 text-xs" />
-                  <input value={newCoach.phone} onChange={event => setNewCoach(current => ({ ...current, phone: event.target.value }))} placeholder="טלפון" className="rounded-xl border border-indigo-200 bg-white px-3 py-2.5 text-xs" />
-                  <input required type="email" value={newCoach.email} onChange={event => setNewCoach(current => ({ ...current, email: event.target.value }))} placeholder="דוא״ל" autoComplete="email" className="rounded-xl border border-indigo-200 bg-white px-3 py-2.5 text-xs" />
+                  <input value={newCoach.phone} onChange={event => setNewCoach(current => ({ ...current, phone: event.target.value }))} placeholder={newCoachReadOnly ? 'טלפון לקשר בלבד (אפשר זהה למתאמן)' : 'טלפון'} className="rounded-xl border border-indigo-200 bg-white px-3 py-2.5 text-xs" />
+                  <input required={!newCoachReadOnly} type="email" value={newCoach.email} onChange={event => setNewCoach(current => ({ ...current, email: event.target.value }))} placeholder={newCoachReadOnly ? 'דוא״ל לקשר בלבד (אפשר זהה למתאמן)' : 'דוא״ל'} autoComplete="email" className="rounded-xl border border-indigo-200 bg-white px-3 py-2.5 text-xs" />
                 </div>
                 <div className="mt-3 flex gap-2"><button type="submit" className="rounded-xl bg-indigo-700 px-5 py-2.5 text-xs font-black text-white">צור חשבון מאמן</button><button type="button" onClick={() => setShowAddCoach(false)} className="rounded-xl border border-indigo-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-600">ביטול</button></div>
               </form>
@@ -1419,8 +1424,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <section className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
               <h3 className="mb-3 text-sm font-black text-slate-900">צוות המאמנים</h3>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {users.filter(user => user.role === UserRole.COACH).map(coach => <article key={coach.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3"><img src={coach.imageUrl} alt={coach.name} className="h-10 w-10 rounded-full object-cover" /><div className="min-w-0"><strong className="block truncate text-xs text-slate-900">{coach.name}</strong><span className="text-[10px] text-slate-500">@{coach.username} · הרשאות מאמן</span></div><DeleteUserControl user={coach} users={users} manager={activeUser} /></article>)}
-                {users.every(user => user.role !== UserRole.COACH) && <p className="text-xs text-slate-500">עדיין לא נוספו מאמנים.</p>}
+                {users.filter(user => user.role === UserRole.COACH || user.role === UserRole.CALENDAR_VIEWER).map(coach => <article key={coach.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3"><img src={coach.imageUrl} alt={coach.name} className="h-10 w-10 rounded-full object-cover" /><div className="min-w-0"><strong className="block truncate text-xs text-slate-900">{coach.name}</strong><span className="text-[10px] text-slate-500">@{coach.username} · {coach.role === UserRole.CALENDAR_VIEWER ? 'צפייה ביומן ובנרשמים בלבד' : 'הרשאות מאמן'}</span></div><DeleteUserControl user={coach} users={users} manager={activeUser} /></article>)}
+                {users.every(user => user.role !== UserRole.COACH && user.role !== UserRole.CALENDAR_VIEWER) && <p className="text-xs text-slate-500">עדיין לא נוספו מאמנים.</p>}
               </div>
             </section>
 

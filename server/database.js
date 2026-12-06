@@ -1,5 +1,6 @@
 import pg from 'pg';
 import {changedAccountUsers,persistAccountIdentity} from './account-identity-sync.js';
+import {accountLoginContacts} from './calendar-viewer.js';
 import { deleteClubUser, removeDeletedUserData } from '../shared/user-deletion.js';
 import { validateUsernameChange } from '../shared/username-change.js';
 import { persistFamilyPayerTransfer } from './family-payer-transfer.js';
@@ -478,9 +479,10 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
       return persistTraineeUsername(pool, clubId, userId, value);
     },
     async updateAccountIdentity(clubId, user) {
+      const contacts = accountLoginContacts(user);
       await pool.query(`UPDATE auth_accounts SET
         username_normalized=$3,email_normalized=$4,phone_normalized=$5,role=$6,profile=$7,updated_at=now()
-        WHERE club_id=$1 AND user_id=$2`, [clubId, user.id, String(user.username || user.email || user.phone || '').trim().toLowerCase(), String(user.email || '').trim().toLowerCase() || null, String(user.phone || '').replace(/\D/g, '') || null, user.role, user]);
+        WHERE club_id=$1 AND user_id=$2`, [clubId, user.id, String(user.username || user.email || user.phone || '').trim().toLowerCase(), contacts.email, contacts.phone, user.role, user]);
     },
     async updatePassword(clubId, userId, passwordHash) {
       await pool.query('UPDATE auth_accounts SET password_hash=$3,updated_at=now() WHERE club_id=$1 AND user_id=$2', [clubId, userId, passwordHash]);

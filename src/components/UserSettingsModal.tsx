@@ -364,7 +364,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({
       setMsg({ type: 'error', text: 'שם המשתמש להתחברות כבר תפוס. יש לבחור שם משתמש אחר לבן המשפחה.' });
       return;
     }
-    if (allUsers.some(u => u.id !== currentUser.id && String(u.email || '').trim().toLowerCase() === normalizedEmail && (!currentUser.familyId || u.familyId !== currentUser.familyId))) {
+    if (allUsers.some(u => u.id !== currentUser.id && u.role !== UserRole.CALENDAR_VIEWER && String(u.email || '').trim().toLowerCase() === normalizedEmail && (!currentUser.familyId || u.familyId !== currentUser.familyId))) {
       setMsg({ type: 'error', text: 'כתובת האימייל שייכת לחשבון שאינו במשפחה. יש להזין כתובת אחרת.' });
       return;
     }
