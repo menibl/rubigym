@@ -1,4 +1,5 @@
 import pg from 'pg';
+import {createPostgresPoolLifecycle} from './postgres-pool-lifecycle.js';
 import { deleteClubUser, removeDeletedUserData } from '../shared/user-deletion.js';
 import { validateUsernameChange } from '../shared/username-change.js';
 import { persistFamilyPayerTransfer } from './family-payer-transfer.js';
@@ -51,6 +52,7 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
     max: 5,
     ssl: resolveDatabaseSsl(databaseUrl, databaseSsl),
   });
+  const lifecycle=createPostgresPoolLifecycle(pool);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS club_state (
       club_id text PRIMARY KEY,
@@ -551,6 +553,6 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
       const audit = await pool.query('SELECT club_id,record FROM family_payer_transfer_audit ORDER BY approved_at,transfer_id');
       return result.rows.map(row => ({ ...row, payload: hydrateFamilyTransferAudit(row.payload, audit.rows.filter(item => item.club_id === row.club_id).map(item => item.record)) }));
     },
-    async close() { await pool.end(); }
+    close() { return lifecycle.close(); }
   };
 };

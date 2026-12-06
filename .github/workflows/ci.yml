@@ -89,7 +89,10 @@ jobs:
         run: node scripts/test-chat-original-runtime.mjs 55439 --isolated-postgres --production-csp
 
       - name: Test concurrent workout program saves over isolated HTTP and PostgreSQL
-        run: node scripts/test-workout-program-sync.mjs 55439 --isolated-postgres
+        run: |
+          for attempt in 1 2 3; do
+            node scripts/test-workout-program-sync.mjs 55439 --isolated-postgres
+          done
       - name: Test automatic member freeze over isolated HTTP and PostgreSQL without providers
         run: |
           node scripts/test-membership-freeze.mjs 55439 --isolated-postgres
