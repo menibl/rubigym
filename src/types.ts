@@ -6,6 +6,7 @@
 export enum UserRole {
   MANAGER = 'MANAGER',
   COACH = 'COACH',
+  CALENDAR_VIEWER = 'CALENDAR_VIEWER',
   TRAINEE = 'TRAINEE'
 }
 

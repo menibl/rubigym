@@ -13,6 +13,7 @@ import { preserveExerciseWorkingValues } from '../shared/exercise-working-values
 import { preserveTransferredFamilyHeads } from '../shared/family-payer-transfer.js';
 import {preserveFreezeFields} from '../shared/membership-freeze.js';
 import {membershipFrozenOn} from '../shared/freeze-access.js';
+import { CALENDAR_VIEWER, calendarViewerPayload } from './calendar-viewer.js';
 
 const scrypt = promisify(scryptCallback);
 const sessionCookie = 'baly_session';
@@ -73,8 +74,8 @@ export const accountFromUser = async (clubId, user, password) => ({
   clubId,
   userId: user.id,
   username: normalizeLogin(user.username || user.email || user.phone),
-  email: normalizeLogin(user.email),
-  phone: normalizePhone(user.phone),
+  email: user.role === CALENDAR_VIEWER ? '' : normalizeLogin(user.email),
+  phone: user.role === CALENDAR_VIEWER ? '' : normalizePhone(user.phone),
   passwordHash: await hashPassword(password),
   role: user.role,
   profile: stripCredentials(preserveFreezeFields(undefined,user))
@@ -137,6 +138,7 @@ const publicStaff = user => ({
 
 export const payloadForUser = (payload, userId, role) => {
   const safe = sanitizePayload(payload);
+  if (role === CALENDAR_VIEWER) return calendarViewerPayload(safe, userId);
   if (role === 'MANAGER' || role === 'COACH') return safe;
   const currentUser = safe.users.find(user => user.id === userId);
   const familyId = currentUser?.familyId;
@@ -257,6 +259,7 @@ const mergeOwnOpenGymBooking = (currentItems = [], incomingItems = [], userId, a
 };
 
 export const mergePayloadForUser = (currentPayload, incomingPayload, userId, role) => {
+  if (role === CALENDAR_VIEWER) return currentPayload;
   const current = sanitizePayload(currentPayload);
   const incoming = preserveExerciseWorkingValues(current, sanitizePayload(incomingPayload));
   incoming.users = incoming.users.map(user => preserveFreezeFields(current.users.find(member=>member.id===user.id),user));
