@@ -13,6 +13,8 @@ import { COACH_EXCEPTION_PREFIX, createCoachArrivalApproval, recordHistoricalCoa
 import { validateUsernameChange } from '../../shared/username-change.js';
 import {buildDemoChatAccounts,createDemoVerifier,checkDemoVerifier,validDemoVerifier} from '../prototype/demoAccount';
 import {STAGING_CONVERSATION_ENABLED,assertOriginalTestUrl} from '../prototype/integration';
+import {assertDemoStaffReset, commitDemoStaffSave, findDemoLoginUser, prepareDemoStaffSave, withoutDemoCredentials} from './demoStaffAuth';
+import {calendarViewerPayload} from '../../server/calendar-viewer.js';
 
 const DEMO_STATE_KEY = 'baly_pages_demo_state_v1';
 const DEMO_SESSION_KEY = 'baly_pages_demo_session_v1';
@@ -25,7 +27,11 @@ const normalizeLogin = (value: string) => value.trim().toLowerCase().replace(/[^
 const readDemoState = (): DemoState => {
   try {
     const stored = localStorage.getItem(DEMO_STATE_KEY);
-    if (stored) return JSON.parse(stored) as DemoState;
+    if (stored) {
+      const state = JSON.parse(stored) as DemoState;
+      state.payload.users = ((state.payload.users as User[]) || []).map(withoutDemoCredentials);
+      return state;
+    }
   } catch { /* start again from the public demo seed */ }
   const state = { payload: createDemoPayload(), revision: 1 };
   localStorage.setItem(DEMO_STATE_KEY, JSON.stringify(state));
@@ -43,10 +49,7 @@ const demoPasswords = (): Record<string, string> => {
 };
 
 const findDemoUser = (login: string) => {
-  const normalized = normalizeLogin(login);
-  return ((readDemoState().payload.users as User[]) || []).find(user =>
-    [user.name, user.username, user.email, user.phone].filter(Boolean).some(value => normalizeLogin(String(value)) === normalized)
-  );
+  return findDemoLoginUser((readDemoState().payload.users as User[]) || [], login);
 };
 
 const currentDemoUser = () => {
@@ -253,7 +256,7 @@ export const loginWithPassword = async (login: string, password: string): Promis
 
 export const loginWithPhone = async (phone: string, otp: string) => {
   if (isPagesDemoMode()) {
-    const user = findDemoUser(phone);
+    const user = findDemoLoginUser(((readDemoState().payload.users as User[]) || []).filter(item => item.role !== UserRole.CALENDAR_VIEWER), phone);
     if (!user || otp !== '1111') throw new Error('מספר הטלפון או קוד האימות אינם תקינים.');
     localStorage.setItem(DEMO_SESSION_KEY, user.id);
     return { user };
@@ -268,8 +271,9 @@ export type PhoneCodeRequestResult =
 
 export const requestPhoneCode = async (phone: string, purpose: 'LOGIN' | 'REGISTER'): Promise<PhoneCodeRequestResult> => {
   if (isPagesDemoMode()) {
-    if (purpose === 'LOGIN' && !findDemoUser(phone)) return { ok: false, registrationRequired: true };
-    if (purpose === 'REGISTER' && findDemoUser(phone)) return { ok: false, loginRequired: true };
+    const user = findDemoLoginUser(((readDemoState().payload.users as User[]) || []).filter(item => item.role !== UserRole.CALENDAR_VIEWER), phone);
+    if (purpose === 'LOGIN' && !user) return { ok: false, registrationRequired: true };
+    if (purpose === 'REGISTER' && user) return { ok: false, loginRequired: true };
     return { ok: true, expiresInSeconds: 300, testMode: true };
   }
   return request<PhoneCodeRequestResult>('/api/auth/request-phone-code', {
@@ -405,6 +409,18 @@ export const updateServerPassword = async (password: string) => {
   return request<{ ok: boolean }>('/api/auth/password', { method: 'PUT', body: JSON.stringify({ password }) });
 };
 
+export const resetDemoStaffPassword = async (userId: string, password: string) => {
+  if (!isPagesDemoMode()) throw new Error('הגדרת סיסמה זו זמינה ב־staging המקומי בלבד. לא בוצע שינוי בשרת.');
+  assertDemoStaffReset(currentDemoUser(), ((readDemoState().payload.users as User[]) || []).find(user => user.id === userId));
+  const verifier = await createDemoVerifier(password);
+  // Hashing is asynchronous: recheck the active manager and target afterwards.
+  const state = readDemoState();
+  assertDemoStaffReset(currentDemoUser(), ((state.payload.users as User[]) || []).find(user => user.id === userId));
+  const next = { ...state, revision: state.revision + 1 };
+  commitDemoStaffSave(localStorage, DEMO_STATE_KEY, DEMO_PASSWORDS_KEY, next, { ...demoPasswords(), [userId]: verifier });
+  return { ok: true, revision: next.revision };
+};
+
 const urlBase64ToBytes = (value: string) => {
   const padded = `${value}${'='.repeat((4 - value.length % 4) % 4)}`.replace(/-/g, '+').replace(/_/g, '/');
   return Uint8Array.from(atob(padded), character => character.charCodeAt(0));
@@ -489,7 +505,13 @@ export const sendPushTest = async (subscription: PushSubscription) => {
   });
 };
 
-export const getClubState = async () => isPagesDemoMode() ? readDemoState() : request<ClubStateEnvelope>('/api/state');
+export const getClubState = async (): Promise<ClubStateEnvelope> => {
+  if (!isPagesDemoMode()) return request<ClubStateEnvelope>('/api/state');
+  const state = readDemoState();
+  const actor = currentDemoUser();
+  return actor?.role === UserRole.CALENDAR_VIEWER
+    ? { ...state, payload: calendarViewerPayload(state.payload, actor.id) } : state;
+};
 
 export async function freezeMembership(memberId:string,requestId:string,month?:string) {
   if(isPagesDemoMode()) {
@@ -526,7 +548,7 @@ export async function cancelMembership(memberId:string,requestId:string) {
 // post-action refreshes and conflict recovery always fetch a full snapshot.
 export const getClubStateIfChanged = async (revision: number): Promise<ClubStateEnvelope | null> => {
   if (isPagesDemoMode()) {
-    const state = readDemoState();
+    const state = await getClubState();
     return state.revision === revision ? null : state;
   }
   const result = await request<ClubStateEnvelope | { unchanged: true; revision: number }>(`/api/state?sinceRevision=${revision}`);
@@ -563,6 +585,8 @@ export const renameTraineeUsername = async (userId: string, username: string) =>
 export const saveClubState = async (payload: Record<string, unknown>, expectedRevision: number, base?: Record<string, unknown> | null) => {
   const programBaseline = await workoutProgramBaseline(base);
   if (isPagesDemoMode()) {
+    const actor = currentDemoUser();
+    if (actor?.role === UserRole.CALENDAR_VIEWER) throw new Error('חשבון זה מיועד לצפייה ביומן בלבד.');
     const current = readDemoState();
     if (current.revision !== expectedRevision) {
       const error = new Error('STATE_CONFLICT') as Error & { status?: number };
@@ -570,7 +594,13 @@ export const saveClubState = async (payload: Record<string, unknown>, expectedRe
       throw error;
     }
     if (['MANAGER','COACH'].includes(currentDemoUser()?.role || '')) await assertWorkoutProgramWrite(current.payload, payload, programBaseline);
-    const next = writeDemoState({ payload: removeDeletedUserData(preserveExerciseWorkingValues(current.payload, preserveCoachArrivalAudit(current.payload, payload)), current.payload.deletedUserIds || []), revision: current.revision + 1 });
+    const staff = await prepareDemoStaffSave((payload.users as User[]) || [], (current.payload.users as User[]) || [], actor);
+    if (readDemoState().revision !== current.revision || currentDemoUser()?.id !== actor?.id) {
+      const error = new Error('STATE_CONFLICT') as Error & {status?: number}; error.status = 409; throw error;
+    }
+    const next = { payload: removeDeletedUserData(preserveExerciseWorkingValues(current.payload,
+      preserveCoachArrivalAudit(current.payload, { ...payload, users: staff.users })), current.payload.deletedUserIds || []), revision: current.revision + 1 };
+    commitDemoStaffSave(localStorage, DEMO_STATE_KEY, DEMO_PASSWORDS_KEY, next, { ...demoPasswords(), ...staff.updates });
     return { revision: next.revision };
   }
   return request<{ revision: number; generatedMessages?: import('../types').Message[] }>('/api/state', { method: 'PUT', body: JSON.stringify({ payload, expectedRevision, programBaseline }) });

@@ -145,6 +145,7 @@ interface AdminDashboardProps {
 }
 
 import { DeleteUserControl } from './DeleteUserControl';
+import { DemoStaffPasswordReset } from './DemoStaffPasswordReset';
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   users,
@@ -1424,7 +1425,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <section className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
               <h3 className="mb-3 text-sm font-black text-slate-900">צוות המאמנים</h3>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {users.filter(user => user.role === UserRole.COACH || user.role === UserRole.CALENDAR_VIEWER).map(coach => <article key={coach.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3"><img src={coach.imageUrl} alt={coach.name} className="h-10 w-10 rounded-full object-cover" /><div className="min-w-0"><strong className="block truncate text-xs text-slate-900">{coach.name}</strong><span className="text-[10px] text-slate-500">@{coach.username} · {coach.role === UserRole.CALENDAR_VIEWER ? 'צפייה ביומן ובנרשמים בלבד' : 'הרשאות מאמן'}</span></div><DeleteUserControl user={coach} users={users} manager={activeUser} /></article>)}
+                {users.filter(user => user.role === UserRole.COACH || user.role === UserRole.CALENDAR_VIEWER).map(coach => <article key={coach.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3"><img src={coach.imageUrl} alt={coach.name} className="h-10 w-10 rounded-full object-cover" /><div className="min-w-0"><strong className="block truncate text-xs text-slate-900">{coach.name}</strong><span className="text-[10px] text-slate-500">@{coach.username} · {coach.role === UserRole.CALENDAR_VIEWER ? 'צפייה ביומן ובנרשמים בלבד' : 'הרשאות מאמן'}</span></div><DeleteUserControl user={coach} users={users} manager={activeUser} /><DemoStaffPasswordReset staff={coach} /></article>)}
                 {users.every(user => user.role !== UserRole.COACH && user.role !== UserRole.CALENDAR_VIEWER) && <p className="text-xs text-slate-500">עדיין לא נוספו מאמנים.</p>}
               </div>
             </section>
