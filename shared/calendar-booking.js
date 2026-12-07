@@ -188,6 +188,7 @@ export function preserveCalendarBookings(current, incoming, staffBaseline) {
       const protectedIds = new Set((before.bookingOperations || []).map(op => op.actorId));
       if (!protectedIds.size) return { ...next, bookingOperations: undefined, bookingDebits: undefined };
       return { ...next, bookingOperations: before.bookingOperations, bookingDebits: before.bookingDebits,
+        excludedDates: [...new Set([...(before.excludedDates || []), ...(next.excludedDates || [])])],
         ...Object.fromEntries(['registeredUsers', 'waitlistUsers'].map(list => [list,
           [...new Set([...(next[list] || []).filter(id => !protectedIds.has(id)), ...(before[list] || []).filter(id => protectedIds.has(id))])]])) };
     };

@@ -130,6 +130,7 @@ test('intentional staff workout deletion cancels the occurrence only with its cu
   assert.deepEqual(historical.registeredUsers, ['a']);
   assert.deepEqual(historical.excludedDates, [historical.date]);
   assert.equal(historical.recurringType, 'NONE');
+  assert.deepEqual(preserveCalendarBookings(accepted, booked).sessions.find(s => s.id === 'group').excludedDates, [historical.date]);
 });
 
 // Real request/auth/worker path with an atomic in-memory CAS adapter; all
