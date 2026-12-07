@@ -2,7 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { assignRosterGroup, registrationRoster } from '../data/registrationRoster';
 import { CalendarDays, Clock3, FastForward, Library, MonitorPlay, Pause, Play, RotateCcw, UsersRound } from 'lucide-react';
 import { GroupWorkoutLiveStatus, getGroupWorkoutStatus, sendGroupWorkoutCommand, subscribeToGroupWorkoutStatus } from '../data/groupWorkoutRemote';
-import { GroupWorkoutProgram, TrainingSession, User, UserRole, WorkoutPlan } from '../types';
+import { GroupWorkoutProgram, OpenGymSession, TrainingSession, User, UserRole, WorkoutPlan } from '../types';
+import { WeeklyCalendar } from './WeeklyCalendar';
+import { RegistrationNames } from './RegistrationNames';
+import { isCancelledOccurrence } from '../../shared/scheduled-occurrence.js';
 import { activateClubDisplay, clubDisplayUrl } from '../data/clubDisplayRemote';
 import { personalPlanToDisplayProgram } from '../data/workoutAssignment';
 import { isGroupLibraryEntry } from '../data/programLibrary';
@@ -12,6 +15,8 @@ interface CoachTrainingModeProps {
   activeUser: User;
   users: User[];
   sessions: TrainingSession[];
+  openGymSessions?: OpenGymSession[];
+  initialScheduleView?: 'DAY' | 'WEEK';
   onUpdateSessions: (sessions: TrainingSession[]) => void;
   workoutPlans: WorkoutPlan[];
   onUpdateWorkoutPlans: (plans: WorkoutPlan[]) => void;
@@ -49,14 +54,14 @@ const LiveControls: React.FC<{ program: GroupWorkoutProgram }> = ({ program }) =
   </div>;
 };
 
-export const CoachTrainingMode: React.FC<CoachTrainingModeProps> = ({ activeUser, users, sessions, onUpdateSessions, workoutPlans, onUpdateWorkoutPlans, groupWorkoutPrograms, onUpdateGroupWorkoutPrograms, onOpenProgram }) => {
+export const CoachTrainingMode: React.FC<CoachTrainingModeProps> = ({ activeUser, users, sessions, openGymSessions = [], initialScheduleView = 'WEEK', onUpdateSessions, workoutPlans, onUpdateWorkoutPlans, groupWorkoutPrograms, onUpdateGroupWorkoutPrograms, onOpenProgram }) => {
   const [libraryPickerSession, setLibraryPickerSession] = useState<TrainingSession | null>(null);
-  const [scheduleView, setScheduleView] = useState<'DAY' | 'WEEK'>('DAY');
+  const [scheduleView, setScheduleView] = useState<'DAY' | 'WEEK'>(initialScheduleView);
   const [selectedScheduleDate, setSelectedScheduleDate] = useState(() => localDateKey());
   const displayedSessions = useMemo(() => {
     if (scheduleView === 'DAY') {
       return sessions
-        .filter(session => session.date === selectedScheduleDate)
+        .filter(session => session.date === selectedScheduleDate && !isCancelledOccurrence(session))
         .sort((a, b) => sessionDateTime(a).getTime() - sessionDateTime(b).getTime());
     }
     const anchor = new Date(`${selectedScheduleDate}T12:00:00`);
@@ -68,10 +73,12 @@ export const CoachTrainingMode: React.FC<CoachTrainingModeProps> = ({ activeUser
     return sessions
       .filter(session => {
         const date = sessionDateTime(session);
-        return date >= weekStart && date < weekEnd;
+        return date >= weekStart && date < weekEnd && !isCancelledOccurrence(session);
       })
       .sort((a, b) => sessionDateTime(a).getTime() - sessionDateTime(b).getTime());
   }, [scheduleView, selectedScheduleDate, sessions]);
+  const dailyOpenGym = openGymSessions.filter(item => item.date === selectedScheduleDate && !isCancelledOccurrence(item))
+    .sort((left, right) => left.timeSlot.localeCompare(right.timeSlot));
   const shiftSchedule = (direction: -1 | 1) => {
     const date = new Date(`${selectedScheduleDate}T12:00:00`);
     date.setDate(date.getDate() + direction * (scheduleView === 'WEEK' ? 7 : 1));
@@ -189,6 +196,16 @@ export const CoachTrainingMode: React.FC<CoachTrainingModeProps> = ({ activeUser
       <button type="button" onClick={returnToToday} className="mt-2 min-h-10 w-full rounded-xl bg-amber-300 px-3 text-xs font-black text-slate-950">חזרה להיום</button>
       <p className="mt-2 text-center text-[11px] font-bold text-slate-200">אפשר לבחור כל תאריך כדי לצפות גם באימונים שכבר התקיימו.</p>
     </div>
+    {scheduleView === 'WEEK' && <WeeklyCalendar key={selectedScheduleDate} role={UserRole.CALENDAR_VIEWER}
+      activeUser={activeUser} users={users} sessions={sessions} openGymSessions={openGymSessions}
+      initialDate={selectedScheduleDate} onWeekChange={setSelectedScheduleDate} />}
+    {scheduleView === 'DAY' && dailyOpenGym.map(item => <article key={item.id} className="rounded-2xl border border-amber-400/40 bg-white p-4">
+      <h3 className="font-bold text-slate-900">Open Gym · {item.date} · <span dir="ltr">{item.timeSlot}</span></h3>
+      <p className="mt-2 text-xs text-slate-600">{item.registeredUsers.length}/{item.maxParticipants} נרשמים</p>
+      <RegistrationNames ids={item.registeredUsers} users={users} />
+      {item.waitlistUsers.length > 0 && <div className="mt-3"><p className="text-xs font-bold text-amber-700">בהמתנה: {item.waitlistUsers.length}</p><RegistrationNames ids={item.waitlistUsers} users={users} /></div>}
+    </article>)}
+    {scheduleView === 'WEEK' && displayedSessions.length > 0 && <h3 className="text-sm font-bold text-slate-700">תוכניות לאימוני השבוע</h3>}
     {displayedSessions.map(session => {
       const isPastSession = sessionDateTime(session).getTime() < Date.now();
       const program = groupWorkoutPrograms.find(item => item.id === session.assignedGroupWorkoutProgramId)
@@ -226,7 +243,7 @@ export const CoachTrainingMode: React.FC<CoachTrainingModeProps> = ({ activeUser
         </>}
       </article>;
     })}
-    {displayedSessions.length === 0 && <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center"><CalendarDays className="mx-auto text-slate-300" size={34} /><p className="mt-3 text-sm font-black text-slate-600">אין אימונים במועד שנבחר</p></div>}
+    {scheduleView === 'DAY' && displayedSessions.length === 0 && dailyOpenGym.length === 0 && <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center"><CalendarDays className="mx-auto text-slate-300" size={34} /><p className="mt-3 text-sm font-black text-slate-600">אין אימונים במועד שנבחר</p></div>}
     <WorkoutLibraryPickerDialog
       open={Boolean(libraryPickerSession)}
       fixedKind={libraryPickerSession?.isPersonalTraining ? 'PERSONAL' : 'GROUP'}
