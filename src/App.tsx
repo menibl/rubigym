@@ -67,6 +67,8 @@ import { LegalLinks } from './components/LegalCenter';
 import { isMembershipCancellationEffective } from './data/membershipPolicy';
 import { hasNotificationMarker, saveNotificationMarker, showBrowserNotification } from './utils/browserNotifications';
 import { isPagesDemoMode } from './data/appMode';
+import { saveCalendarBooking, type CalendarBookingInput } from './data/clubServer';
+import { preserveCalendarBookings } from '../shared/calendar-booking.js';
 import { PublicLandingConfig } from './data/publicLanding';
 import { syncClubDisplaySchedule } from './data/clubDisplayRemote';
 import { personalPlanToDisplayProgram } from './data/workoutAssignment';
@@ -141,6 +143,7 @@ export default function App() {
   const hydratedRef = useRef(false);
   const pendingClubStateRef = useRef<Record<string, unknown> | null>(null);
   const savingClubStateRef = useRef(false);
+  const calendarBookingBusyRef = useRef(false);
   const skipNextAutosaveRef = useRef(false);
   const localClubStateRef = useRef<Record<string, unknown> | null>(null);
   const localEditVersionRef = useRef(0);
@@ -149,7 +152,7 @@ export default function App() {
   const [programSaveConflict,setProgramSaveConflict] = useState('');
   const liveProgramsRef = useRef({workoutPlans,groupWorkoutPrograms});
   const programConflictDraftRef = useRef<Record<string,unknown>|null>(null);
-  useEffect(()=>registerRecoveryGuard(()=>Boolean(savingClubStateRef.current || pendingClubStateRef.current
+  useEffect(()=>registerRecoveryGuard(()=>Boolean(calendarBookingBusyRef.current || savingClubStateRef.current || pendingClubStateRef.current
     || localEditsPendingRef.current || programSaveBlockedRef.current || programConflictDraftRef.current)),[]);
 
   // Async builders/media uploads can finish with props captured before a server
@@ -249,7 +252,7 @@ export default function App() {
   };
 
   const flushPendingClubState = async () => {
-    if (savingClubStateRef.current || !hydratedRef.current || programSaveBlockedRef.current) return;
+    if (savingClubStateRef.current || calendarBookingBusyRef.current || !hydratedRef.current || programSaveBlockedRef.current) return;
     savingClubStateRef.current = true;
     try {
       while (pendingClubStateRef.current && hydratedRef.current) {
@@ -325,7 +328,45 @@ export default function App() {
       }
     } finally {
       savingClubStateRef.current = false;
-      if (pendingClubStateRef.current && hydratedRef.current && !programSaveBlockedRef.current) void flushPendingClubState();
+      if (pendingClubStateRef.current && hydratedRef.current && !programSaveBlockedRef.current && !calendarBookingBusyRef.current) void flushPendingClubState();
+    }
+  };
+
+  const changeBooking = async (input: CalendarBookingInput) => {
+    if (calendarBookingBusyRef.current || savingClubStateRef.current) throw new Error('השמירה עדיין מתבצעת. יש להמתין ולנסות שוב.');
+    // Flush unrelated edits first. Do not let a general autosave race the
+    // authoritative booking response or overwrite a coupled card debit.
+    if (localEditsPendingRef.current && localClubStateRef.current) pendingClubStateRef.current = localClubStateRef.current;
+    await flushPendingClubState();
+    if (localEditsPendingRef.current || programSaveBlockedRef.current) throw new Error('יש שינוי שטרם נשמר. יש להשלים שמירה לפני ההרשמה.');
+    calendarBookingBusyRef.current = true;
+    const base = lastSyncedClubStateRef.current;
+    const version = localEditVersionRef.current;
+    try {
+      const result = await saveCalendarBooking(input);
+      const edited = version !== localEditVersionRef.current;
+      const merged = edited ? preserveCalendarBookings(result.state.payload,
+        rebaseClubStateAfterConflict(base, localClubStateRef.current || base, result.state.payload)) : result.state.payload;
+      pendingClubStateRef.current = null;
+      applyServerPayload(merged, result.state.revision);
+      lastSyncedClubStateRef.current = result.state.payload;
+      if (edited) {
+        localEditsPendingRef.current = true;
+        pendingClubStateRef.current = merged;
+      }
+      return result.receipt;
+    } catch (error) {
+      const rejected = error as Error & { status?: number; state?: ClubStateEnvelope };
+      // Rejections (including a stale device's cancellation) carry the current
+      // roster. Refresh it immediately, but never erase unrelated local edits.
+      if (rejected.status === 422 && rejected.state && version === localEditVersionRef.current) {
+        pendingClubStateRef.current = null;
+        applyServerPayload(rejected.state.payload, rejected.state.revision);
+      }
+      throw error;
+    } finally {
+      calendarBookingBusyRef.current = false;
+      if (pendingClubStateRef.current) void flushPendingClubState();
     }
   };
 
@@ -454,6 +495,7 @@ export default function App() {
       // A refresh cannot be applied while local edits are being saved. Avoid
       // competing with that save for bandwidth. Explicit billing events still
       // request the full snapshot, subject to the existing safe-apply guards.
+      if (calendarBookingBusyRef.current) return;
       if (!force && (programSaveBlockedRef.current || savingClubStateRef.current
         || pendingClubStateRef.current || localEditsPendingRef.current)) return;
       refreshing = true;
@@ -467,6 +509,7 @@ export default function App() {
           latest && !cancelled
           && !programSaveBlockedRef.current
           && !savingClubStateRef.current
+          && !calendarBookingBusyRef.current
           && !pendingClubStateRef.current
           && !localEditsPendingRef.current
           && latest.revision > revisionRef.current
@@ -1052,6 +1095,7 @@ export default function App() {
             <TraineeDashboard
               key={`${activeUser.id}-${workspaceView}`}
               activeUser={activeUser}
+              onChangeBooking={changeBooking}
               users={users}
               sessions={sessions}
               openGymSessions={openGymSessions}

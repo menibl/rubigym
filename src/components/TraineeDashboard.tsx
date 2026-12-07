@@ -40,7 +40,7 @@ import { BookingCategoryPicker } from './BookingCategoryPicker';
 import { BookingFilter, matchesBookingCategory, traineeBookingCategories } from '../data/traineeBookingFilter';
 import { resolveSessionProgram } from '../data/sessionProgram';
 import { nextBookedSession } from '../data/nextBookedSession';
-import { savePersonalBooking,freezeMembership,cancelMembership } from '../data/clubServer';
+import { savePersonalBooking,freezeMembership,cancelMembership, type CalendarBookingInput } from '../data/clubServer';
 import {
   User,
   TrainingSession,
@@ -142,6 +142,7 @@ interface TraineeDashboardProps {
   attendanceLogs: AttendanceLog[];
   discountCodes: DiscountCode[];
   settings: SystemSettings;
+  onChangeBooking: (input: CalendarBookingInput) => Promise<{ id: string; status: string }>;
   onUpdateSessions: (sessions: TrainingSession[]) => void;
   onUpdateOpenGym: (openGyms: OpenGymSession[]) => void;
   onUpdateAttendance: (logs: AttendanceLog[]) => void;
@@ -171,6 +172,7 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
   attendanceLogs,
   discountCodes,
   settings,
+  onChangeBooking,
   onUpdateSessions,
   onUpdateOpenGym,
   onUpdateAttendance,
@@ -946,6 +948,37 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
     openMembershipCheckout(MembershipType.NUTRITION_COACHING, 'ADDON');
   };
 
+  const calendarBookingInFlight = useRef(false);
+  const operationIds = useRef<Record<string, string>>({});
+  const submitCalendarBooking = async (item: TrainingSession | OpenGymSession, kind: 'SESSION' | 'OPEN_GYM', action: 'BOOK' | 'CANCEL') => {
+    if (calendarBookingInFlight.current) return;
+    calendarBookingInFlight.current = true;
+    const key = ['baly-booking-v1', activeUser.id, kind, item.id, action].join(':');
+    try {
+      // Retain only a request ID across navigation/reload for safe retry.
+      let operationId = operationIds.current[key];
+      try { operationId ||= sessionStorage.getItem(key) || ''; } catch { /* private browser */ }
+      operationId ||= crypto.randomUUID();
+      operationIds.current[key] = operationId;
+      try { sessionStorage.setItem(key, operationId); } catch { /* in-memory fallback */ }
+      const operations = (item as typeof item & { bookingOperations?: { actorId: string; id: string }[] }).bookingOperations || [];
+      showFeedback(action === 'BOOK' ? 'שומר הרשמה בשרת…' : 'שומר ביטול בשרת…');
+      const receipt = await onChangeBooking({ action, kind, sessionId: item.id, date: item.date, operationId,
+        expectedOperationId: operations.filter(op => op.actorId === activeUser.id).at(-1)?.id });
+      delete operationIds.current[key];
+      try { sessionStorage.removeItem(key); } catch { /* no storage */ }
+      showFeedback(receipt.status === 'REGISTERED' ? 'נרשמת בהצלחה! ההרשמה נשמרה בשרת.'
+        : receipt.status === 'WAITLISTED' ? 'האימון מלא. ההצטרפות לרשימת ההמתנה נשמרה בשרת.'
+        : receipt.status === 'CANCELLED_LATE' ? 'הביטול נשמר בשרת. זהו ביטול מאוחר לפי תנאי המועדון.' : 'הביטול נשמר בשרת.');
+    } catch (error) {
+      if ((error as Error & { status?: number }).status === 422) {
+        delete operationIds.current[key];
+        try { sessionStorage.removeItem(key); } catch { /* no storage */ }
+      }
+      showFeedback((error as Error).message || 'לא התקבל אישור שמירה. יש לנסות שוב; לא תיווצר הרשמה כפולה.', 'error');
+    } finally { calendarBookingInFlight.current = false; }
+  };
+
   // BOOK / JOIN WAITLIST (Section 5.1 & 5.2)
   const handleBookSession = (session: TrainingSession) => {
     if (session.isPersonalTraining) {
@@ -956,13 +989,6 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
       setPersonalPartnerId('');
       setPersonalBookingError('');
       setPersonalBookingChoice({ session, id: crypto.randomUUID() });
-      return;
-    }
-    const isDuoSession = Boolean(session.isPersonalTraining && session.coTrainees?.length);
-    const requiredTrainingCard = isDuoSession ? MembershipType.DUO_TRAINING : MembershipType.PERSONAL_TRAINING;
-    if (session.isPersonalTraining && !activeUser.secondaryMemberships?.includes(requiredTrainingCard) && activeUser.membershipType !== requiredTrainingCard) {
-      openMembershipCheckout(requiredTrainingCard, 'ADDON');
-      setActiveTab('membership');
       return;
     }
     const check = checkBookingEligibility(session);
@@ -978,42 +1004,7 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
       return;
     }
 
-    let updatedSessions: TrainingSession[];
-    
-    // Check if session has free space
-    if (session.registeredUsers.length < session.maxParticipants) {
-      // Direct Booking
-      updatedSessions = sessions.map(s => {
-        if (s.id === session.id) {
-          return { ...s, registeredUsers: [...s.registeredUsers, activeUser.id] };
-        }
-        return s;
-      });
-
-      // Punch card deduction
-      if (activeUser.membershipType === MembershipType.OPEN_PUNCH_CARD && onUpdateUsers) {
-        const remaining = (activeUser.punchCardRemaining ?? 10) - 1;
-        const updatedUsers = users.map(u => u.id === activeUser.id ? { ...u, punchCardRemaining: Math.max(0, remaining) } : u);
-        onUpdateUsers(updatedUsers);
-        showFeedback(`נרשמת בהצלחה לאימון! חורר ניקוב בכרטיסייה (נוצל 1, נותרו: ${Math.max(0, remaining)} ניקובים).`);
-      } else {
-        showFeedback(`נרשמת בהצלחה לאימון "${session.title}"! תזכורת ואירוע סונכרנו.`);
-      }
-    } else {
-      // Add to Automatic Waitlist (Section 5.2)
-      // First come, first served: preserve exact join order.
-      const updatedWaitlistUsers = [...session.waitlistUsers, activeUser.id];
-
-      updatedSessions = sessions.map(s => {
-        if (s.id === session.id) {
-          return { ...s, waitlistUsers: updatedWaitlistUsers };
-        }
-        return s;
-      });
-      showFeedback('האימון מלא! התווספת לתור ההמתנה האוטומטי (מיקומך נקבע לפי דירוג העדיפות שלך במערכת).');
-    }
-
-    onUpdateSessions(updatedSessions);
+    void submitCalendarBooking(session, 'SESSION', 'BOOK');
   };
 
   // CANCEL BOOKING / EXIT WAITLIST (Section 5.3)
@@ -1031,317 +1022,20 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
       } finally { setPersonalBookingBusy(false); }
       return;
     }
-    let updatedSessions: TrainingSession[];
-    
-    const wasInWaitlist = session.waitlistUsers.includes(activeUser.id);
-
-    if (!wasInWaitlist && session.isPersonalTraining) {
-      const now = new Date();
-      const [year, month, day] = session.date.split('-').map(Number);
-      const [hours, minutes] = session.time.split(':').map(Number);
-      const sessionStart = new Date(year, month - 1, day, hours, minutes, 0);
-      const diffHours = (sessionStart.getTime() - now.getTime()) / (1000 * 60 * 60);
-      const cancellationWindowHours = Number.isFinite(settings.cancellationWindowHours)
-        ? settings.cancellationWindowHours
-        : 2;
-      const isLatePersonalCancellation = diffHours >= 0 && diffHours < cancellationWindowHours;
-
-      if (isLatePersonalCancellation && !latePersonalCancellationAcknowledged) {
-        setPendingLatePersonalCancellation(session);
-        return;
-      }
-    }
-
-    if (wasInWaitlist) {
-      // Just remove from waitlist
-      updatedSessions = sessions.map(s => {
-        if (s.id === session.id) {
-          return { ...s, waitlistUsers: s.waitlistUsers.filter(uid => uid !== activeUser.id) };
-        }
-        return s;
-      });
-      showFeedback('הסרת את עצמך מתור ההמתנה של האימון.');
-    } else {
-      // Trainee was registered. Check cancellation window penalty (Section 5.3)
-      const now = new Date();
-      const [hours, minutes] = session.time.split(':').map(Number);
-      const sessionStart = new Date(session.date);
-      sessionStart.setHours(hours, minutes, 0);
-
-      const diffMs = sessionStart.getTime() - now.getTime();
-      const diffHours = diffMs / (1000 * 60 * 60);
-
-      let penaltyApplied = false;
-      const isPersonal = !!session.isPersonalTraining;
-      const windowHours = Number.isFinite(settings.cancellationWindowHours)
-        ? settings.cancellationWindowHours
-        : 2;
-
-      // Unified cancellation window for every workout type.
-      if (diffHours >= 0 && diffHours < windowHours) {
-        // Late cancellation penalty applied!
-        penaltyApplied = true;
-        const newPenalty: BlackPoint = {
-          id: `bp-${Date.now()}`,
-          traineeId: activeUser.id,
-          traineeName: activeUser.name,
-          sessionId: session.id,
-          sessionTitle: session.title,
-          sessionDate: session.date,
-          issuedDate: now.toISOString().split('T')[0],
-          expiryDate: new Date(now.getTime() + 30 * 24 * 3600 * 1000).toISOString().split('T')[0], // 1 month from now
-          status: 'ACTIVE',
-          reason: isPersonal
-            ? `ביטול אימון אישי באיחור (${Math.round(diffHours * 10) / 10} שעות לפני) – לפי סעיף 5.3 נדרש תשלום מלא / ללא החזר ניקוב`
-            : `ביטול אימון קבוצתי באיחור (${Math.round(diffHours * 60)} דקות לפני מועד האימון)`
-        };
-
-        const updatedBlackPoints = [newPenalty, ...blackPoints];
-        onUpdateBlackPoints(updatedBlackPoints);
-
-        // Recalculate priority if group
-        if (!isPersonal) {
-          const activeCount = updatedBlackPoints.filter(p => p.traineeId === activeUser.id && p.status === 'ACTIVE').length;
-          if (activeCount >= settings.maxBlackPointsBeforePriorityDrop) {
-            // Drop trainee priority score
-            const updatedUsers = users.map(u => {
-              if (u.id === activeUser.id) {
-                return { ...u, priorityScore: 50 };
-              }
-              return u;
-            });
-            onUpdateUsers(updatedUsers);
-          }
-        }
-      }
-
-      // Remove from registers & automatically promote the first waitlist user! (Section 5.2)
-      const firstInWaitlistId = session.waitlistUsers[0];
-      const nextWaitlistUsers = session.waitlistUsers.slice(1);
-      
-      updatedSessions = sessions.map(s => {
-        if (s.id === session.id) {
-          const filteredRegistered = s.registeredUsers.filter(uid => uid !== activeUser.id);
-          
-          if (firstInWaitlistId) {
-            // Promote next waitlist member to active session
-            showFeedback(`בוטל. היות והתפנה מקום, המתאמן הבא בתור קודם אוטומטית!`);
-            return {
-              ...s,
-              registeredUsers: [...filteredRegistered, firstInWaitlistId],
-              waitlistUsers: nextWaitlistUsers
-            };
-          } else {
-            return {
-              ...s,
-              registeredUsers: filteredRegistered
-            };
-          }
-        }
-        return s;
-      });
-
-      // Refund punch card if user has PUNCH_CARD and cancelled in time (12h for PT, 2h for group)
-      if (activeUser.membershipType === MembershipType.OPEN_PUNCH_CARD && onUpdateUsers && !penaltyApplied) {
-        const remaining = (activeUser.punchCardRemaining ?? 0) + 1;
-        const updatedUsers = users.map(u => u.id === activeUser.id ? { ...u, punchCardRemaining: remaining } : u);
-        onUpdateUsers(updatedUsers);
-      } else if (isPersonal && onUpdateUsers && !penaltyApplied) {
-        const isDuoSession = Boolean(session.coTrainees?.length);
-        onUpdateUsers(users.map(user => user.id === activeUser.id
-          ? {
-              ...user,
-              personalTrainingRemaining: isDuoSession ? user.personalTrainingRemaining : (user.personalTrainingRemaining || 0) + 1,
-              duoTrainingRemaining: isDuoSession ? (user.duoTrainingRemaining || 0) + 1 : user.duoTrainingRemaining
-            }
-          : user));
-      }
-
-      if (penaltyApplied) {
-        if (isPersonal) {
-          showFeedback(`הביטול נקלט. מאחר שהאימון בוטל פחות מ-${windowHours} שעות מראש, הוא חויב במלואו ולא הוחזר ניקוב.`, 'error');
-        } else {
-          showFeedback(`שימו לב: הביטול בוצע פחות מ-${windowHours} שעות לפני האימון הקבוצתי! נרשמה לחובתך נקודה שחורה 🚨 (ניקוב/תשלום לא יוחזרו)`, 'error');
-        }
-      } else if (activeUser.membershipType === MembershipType.OPEN_PUNCH_CARD) {
-        showFeedback('ההרשמה לאימון בוטלה והוחזר ניקוב ליתרת הכרטיסייה שלך! 🎟️');
-      } else {
-        showFeedback(isPersonal ? 'האימון בוטל בזמן והאימון הוחזר ליתרת הכרטיסייה.' : 'ההרשמה לאימון בוטלה בהצלחה ללא השלכות.');
-      }
-    }
-
-    onUpdateSessions(updatedSessions);
+    await submitCalendarBooking(session, 'SESSION', 'CANCEL');
   };
 
   // BOOK / CANCEL OPEN GYM (Section 10)
   const handleBookOpenGym = (og: OpenGymSession) => {
-    if (recurringSessionBlocked(activeUser, og)) { showFeedback('המסלול הושהה בעקבות כשל בחיוב. יש לפנות למנהל.', 'error'); return; }
-    if (isCancelledOccurrence(og)) { showFeedback('המשבצת בוטלה ואינה זמינה להרשמה.', 'error'); return; }
-    if (isOpenGymBooked(og) || isOpenGymWaitlisted(og)) {
-      showFeedback('כבר נרשמת למשבצת Open Gym זו או לרשימת ההמתנה שלה.', 'error');
-      return;
-    }
-
-    const dailyOpenGymBookings = openGymSessions.filter(session =>
-      session.date === og.date && !isCancelledOccurrence(session)
-      && (session.registeredUsers.includes(activeUser.id) || session.waitlistUsers.includes(activeUser.id))
-    ).length;
-    if (dailyOpenGymBookings >= 2) {
-      showFeedback('ניתן להירשם לעד שתי משבצות Open Gym ביום. ניתן לבטל משבצת קיימת ולבחור אחרת.', 'error');
-      return;
-    }
-
-    if (!isHealthDeclarationValid()) {
-      onOpenSettings('health');
-      return;
-    }
-
-    const payer = activeUser.familyPayerId ? users.find(user => user.id === activeUser.familyPayerId) : undefined;
-    const isPaid = (activeUser.membershipStatus === MembershipStatus.ACTIVE && !cancellationEffective)
-      || activeUser.offlinePaymentApproved
-      || Boolean(payer && (payer.membershipStatus === MembershipStatus.ACTIVE || payer.offlinePaymentApproved) && !isMembershipCancellationEffective(payer));
-
-    if (!isPaid) {
-      setActiveTab('membership');
-      openMembershipCheckout(MembershipType.OPEN_GYM, 'PRIMARY');
-      return;
-    }
-
-    if (membershipFrozenOn(activeUser,og.date)) {
-      showFeedback(`המנוי מוקפא עד ${activeUser.membershipFrozenUntil}.`, 'error');
-      return;
-    }
-
-    const expiryOwner = activeUser.membershipExpiry ? activeUser : payer;
-    if (membershipExpired(expiryOwner)) {
-      setActiveTab('membership');
-      openMembershipCheckout(MembershipType.OPEN_GYM, 'PRIMARY');
-      return;
-    }
-
-    const [openStart, openEnd] = og.timeSlot.split('-').map(timeToMinutes);
-    const hasOverlap = sessions.some(session => {
-      if (isCancelledOccurrence(session) || session.date !== og.date || !session.registeredUsers.includes(activeUser.id)) return false;
-      const sessionStart = timeToMinutes(session.time);
-      return overlaps(openStart, openEnd, sessionStart, sessionStart + session.durationMinutes);
-    }) || openGymSessions.some(existing => {
-      if (
-        isCancelledOccurrence(existing) ||
-        existing.id === og.id ||
-        existing.date !== og.date ||
-        !existing.registeredUsers.includes(activeUser.id)
-      ) return false;
-      const [existingStart, existingEnd] = existing.timeSlot.split('-').map(timeToMinutes);
-      return overlaps(openStart, openEnd, existingStart, existingEnd);
-    });
-    if (hasOverlap) {
-      showFeedback('לא ניתן להירשם לשני אימונים חופפים. יש לבחור משבצת אחרת.', 'error');
-      return;
-    }
-
-    const memberships = membershipTypesForAccess(activeUser) as MembershipType[];
-    const includedOpenGymAccess = hasIncludedOpenGymAccess(memberships);
-    const usesPunchCard = !includedOpenGymAccess && memberships.includes(MembershipType.OPEN_PUNCH_CARD);
-
-    if (!includedOpenGymAccess && !usesPunchCard) {
-      setActiveTab('membership');
-      openMembershipCheckout(MembershipType.OPEN_GYM, 'PRIMARY');
-      return;
-    }
-
-    if (usesPunchCard) {
-      if ((activeUser.punchCardRemaining ?? 0) <= 0) {
-        setActiveTab('membership');
-        openMembershipCheckout(MembershipType.OPEN_PUNCH_CARD, 'PRIMARY');
-        return;
-      }
-    }
-
-    let updatedOpenGym: OpenGymSession[];
-
-    if (og.registeredUsers.length < og.maxParticipants) {
-      updatedOpenGym = openGymSessions.map(item => {
-        if (item.id === og.id) {
-          return { ...item, registeredUsers: [...item.registeredUsers, activeUser.id] };
-        }
-        return item;
-      });
-
-      if (usesPunchCard && onUpdateUsers) {
-        const remaining = (activeUser.punchCardRemaining ?? 10) - 1;
-        const updatedUsers = users.map(u => u.id === activeUser.id ? { ...u, punchCardRemaining: Math.max(0, remaining) } : u);
-        onUpdateUsers(updatedUsers);
-        showFeedback(`נרשמת בהצלחה ל-Open Gym! חורר ניקוב בכרטיסייה (נוצל 1, נותרו: ${Math.max(0, remaining)} ניקובים).`);
-      } else {
-        showFeedback('נרשמת בהצלחה ל-Open Gym! כניסתך תאושר בסריקת הקוד.');
-      }
-    } else {
-      updatedOpenGym = openGymSessions.map(item => {
-        if (item.id === og.id) {
-          return { ...item, waitlistUsers: [...item.waitlistUsers, activeUser.id] };
-        }
-        return item;
-      });
-      showFeedback('התפוסה מלאה בשעה זו! נכנסת לתור ההמתנה של Open Gym.');
-    }
-
-    onUpdateOpenGym(updatedOpenGym);
+    const eligibility = checkOpenGymBookingEligibility(og);
+    if (!eligibility.eligible) { showFeedback(eligibility.reason || 'לא ניתן להירשם למשבצת.', 'error'); return; }
+    void submitCalendarBooking(og, 'OPEN_GYM', 'BOOK');
   };
 
   const handleCancelOpenGym = (og: OpenGymSession) => {
-    const isWaitlisted = og.waitlistUsers.includes(activeUser.id);
-    const memberships = [
-      activeUser.membershipType,
-      ...(activeUser.secondaryMemberships || [])
-    ].filter(Boolean) as MembershipType[];
-    const includedOpenGymAccess = hasIncludedOpenGymAccess(memberships);
-    const usesPunchCard = !includedOpenGymAccess && memberships.includes(MembershipType.OPEN_PUNCH_CARD);
-    let updatedOpenGym: OpenGymSession[];
-
-    if (isWaitlisted) {
-      updatedOpenGym = openGymSessions.map(item => {
-        if (item.id === og.id) {
-          return { ...item, waitlistUsers: item.waitlistUsers.filter(uid => uid !== activeUser.id) };
-        }
-        return item;
-      });
-      showFeedback('הסרת את עצמך מתור ההמתנה של אימון חופשי.');
-    } else {
-      const nextUser = og.waitlistUsers[0];
-      const remainingWaitlist = og.waitlistUsers.slice(1);
-
-      if (usesPunchCard && onUpdateUsers) {
-        const remaining = (activeUser.punchCardRemaining ?? 0) + 1;
-        const updatedUsers = users.map(u => u.id === activeUser.id ? { ...u, punchCardRemaining: remaining } : u);
-        onUpdateUsers(updatedUsers);
-      }
-
-      updatedOpenGym = openGymSessions.map(item => {
-        if (item.id === og.id) {
-          const nextRegistered = item.registeredUsers.filter(uid => uid !== activeUser.id);
-          if (nextUser) {
-            return {
-              ...item,
-              registeredUsers: [...nextRegistered, nextUser],
-              waitlistUsers: remainingWaitlist
-            };
-          } else {
-            return {
-              ...item,
-              registeredUsers: nextRegistered
-            };
-          }
-        }
-        return item;
-      });
-      showFeedback('ההרשמה ל-Open Gym בוטלה בהצלחה.');
-    }
-
-    onUpdateOpenGym(updatedOpenGym);
+    void submitCalendarBooking(og, 'OPEN_GYM', 'CANCEL');
   };
 
-
-  // SEND CHAT TO SELECTED COACH (Section 13)
   const handleSendChat = (e: React.FormEvent) => {
     e.preventDefault();
     if (!chatInput.trim()) return;

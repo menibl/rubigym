@@ -1,6 +1,6 @@
 // Request-local diagnostics only: no user IDs, URLs/queries, bodies, credentials,
 // payment references, provider responses or cross-request caches.
-const watched = new Set(['/api/bootstrap','/api/auth/session','/api/state',
+const watched = new Set(['/api/bootstrap','/api/auth/session','/api/state','/api/bookings/calendar',
   '/api/payments/rivhit/create','/api/payments/rivhit/family-split/create',
   '/api/payments/rivhit/family-split/status','/api/payments/rivhit/checkout-recovery']);
 const now = () => performance.now();
