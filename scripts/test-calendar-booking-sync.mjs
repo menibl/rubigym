@@ -8,6 +8,7 @@ import { createAuthenticatedSession } from '../server/auth.js';
 import worker from '../server/index.js';
 
 const [portArg, optIn] = process.argv.slice(2), port = Number(portArg);
+const reverseRace = process.argv.includes('--reverse-race');
 assert.equal(optIn, '--isolated-postgres'); assert.ok(Number.isInteger(port) && port > 1024);
 const connection = { host: '127.0.0.1', port, user: 'gymflow_test', database: 'postgres', ssl: false };
 const database = `gymflow_booking_${Date.now()}`;
@@ -20,7 +21,17 @@ const store = await createDatabaseStore(`postgresql://gymflow_test@127.0.0.1:${p
 const clubId = 'isolated-calendar-booking', env = { STATE_STORE: store, CLUB_ID: clubId };
 let origin, externalAttempts = 0, conflicts = 0;
 const originalFetch = globalThis.fetch, originalPut = store.putClubState;
-store.putClubState = async (...args) => { const result = await originalPut(...args); if (result.conflict) conflicts++; return result; };
+let barrierEntries = 0, releaseBarrier;
+const barrier = new Promise(resolve => { releaseBarrier = resolve; });
+store.putClubState = async (...args) => {
+  // Force the first pair to read the same revision, so the conflict assertion
+  // does not depend on runner/network scheduling accidentally overlapping them.
+  if (barrierEntries > 0) {
+    if (--barrierEntries === 0) releaseBarrier();
+    await barrier;
+  }
+  const result = await originalPut(...args); if (result.conflict) conflicts++; return result;
+};
 const server = createServer(async (req, res) => {
   try {
     const chunks = []; for await (const chunk of req) chunks.push(chunk);
@@ -55,6 +66,7 @@ try {
     assert.equal(response.status, 200, await response.clone().text()); return response.json();
   };
   // Two devices sharing one account, same request: one registration/debit.
+  barrierEntries = 2;
   await Promise.all([book(0, request('same')), book(1, request('same'))]);
   let state = await store.getClubState(clubId);
   assert.equal(state.payload.users[0].punchCardRemaining, 7);
@@ -67,7 +79,9 @@ try {
   const race = await Promise.all([book(0, request('gym-a', 'gym', 'OPEN_GYM')), book(2, request('gym-b', 'gym', 'OPEN_GYM'))]);
   assert.deepEqual(race.map(r => r.receipt.status).sort(), ['REGISTERED', 'WAITLISTED']);
   // Same user on two devices books different workouts: neither is erased.
-  await Promise.all([book(1, request('other', 'other')), book(3, request('other-c', 'other'))]);
+  const independent = [[1, request('other', 'other')], [3, request('other-c', 'other')]];
+  if (reverseRace) independent.reverse();
+  await Promise.all(independent.map(([device, body]) => book(device, body)));
   state = await store.getClubState(clubId);
   assert.ok(state.payload.sessions[0].registeredUsers.includes('a'));
   assert.equal(state.payload.sessions[1].registeredUsers.length, 1);
@@ -79,7 +93,13 @@ try {
   state = await store.getClubState(clubId);
   assert.deepEqual(state.payload.sessions.find(s => s.id === 'group').registeredUsers, ['a']);
   assert.deepEqual(state.payload.sessions.find(s => s.id === 'legacy').registeredUsers, ['c']);
-  assert.equal(state.payload.users[0].punchCardRemaining, 8 - 2 - (race[0].receipt.status === 'REGISTERED' ? 1 : 0));
+  // Either request may win each last-seat race. Validate the exact debit for
+  // EVERY participant against the committed roster, not an assumed winner.
+  for (const user of state.payload.users) {
+    const accepted = [...state.payload.sessions.filter(s => s.id !== 'legacy'), ...state.payload.openGymSessions]
+      .filter(s => s.registeredUsers.includes(user.id)).length;
+    assert.equal(user.punchCardRemaining, 8 - accepted, `${user.id}: only accepted registrations consume punches`);
+  }
   // Two cancellation retries return exactly one card credit.
   const cancel = request('cancel', 'group', 'SESSION', 'CANCEL', 'fixture-same');
   const before = state.payload.users[0].punchCardRemaining;
@@ -88,7 +108,7 @@ try {
   assert.equal(state.payload.users[0].punchCardRemaining, before + 1);
   assert.deepEqual(state.payload.sessions.find(s => s.id === 'legacy').registeredUsers, ['c']);
   assert.ok(conflicts > 0); assert.equal(externalAttempts, 0);
-  console.log(JSON.stringify({ passed: true, conflicts, externalAttempts, realCharges: 0, realSms: 0,
+  console.log(JSON.stringify({ passed: true, reverseRace, conflicts, externalAttempts, realCharges: 0, realSms: 0,
     checks: ['simultaneous duplicate operation', 'one-seat race and waitlist', 'lost response replay', 'independent devices', 'stale autosave protected', 'single cancellation refund', 'legacy booking unchanged'] }));
 } finally {
   globalThis.fetch = originalFetch;
