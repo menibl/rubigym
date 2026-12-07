@@ -114,6 +114,7 @@ jobs:
         run: |
           node scripts/test-demo-staff-auth.mjs
           pnpm exec tsx scripts/test-calendar-viewer.tsx
+          node scripts/test-coach-open-gym.mjs
           pnpm exec tsx --test src/data/registrationRoster.test.ts src/data/staffPermissions.test.ts
 
       - name: Test durable zero-charge card replacement with isolated SQL and fake providers

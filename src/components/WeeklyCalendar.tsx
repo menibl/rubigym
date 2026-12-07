@@ -42,6 +42,8 @@ interface WeeklyCalendarProps {
   sessions: TrainingSession[];
   openGymSessions?: OpenGymSession[];
   users?: User[];
+  initialDate?: string;
+  onWeekChange?: (date: string) => void;
   onBookSession?: (session: TrainingSession) => void;
   onCancelBooking?: (sessionId: string) => void;
   onBookOpenGym?: (openGymSession: OpenGymSession) => void;
@@ -93,6 +95,8 @@ export const WeeklyCalendar: React.FC<WeeklyCalendarProps> = ({
   sessions,
   openGymSessions = [],
   users = [],
+  initialDate,
+  onWeekChange,
   onBookSession,
   onCancelBooking,
   onBookOpenGym,
@@ -109,7 +113,8 @@ export const WeeklyCalendar: React.FC<WeeklyCalendarProps> = ({
 }) => {
   // Calendar Start Date State (Start of current week - Sunday)
   const [currentWeekStart, setCurrentWeekStart] = useState<Date>(() => {
-    const today = new Date();
+    const requested = initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate) ? new Date(`${initialDate}T12:00:00`) : new Date();
+    const today = Number.isFinite(requested.getTime()) ? requested : new Date();
     const dayOfWeek = today.getDay(); // 0 is Sunday
     const sunday = new Date(today);
     sunday.setDate(today.getDate() - dayOfWeek);
@@ -137,12 +142,14 @@ export const WeeklyCalendar: React.FC<WeeklyCalendarProps> = ({
     const prev = new Date(currentWeekStart);
     prev.setDate(prev.getDate() - 7);
     setCurrentWeekStart(prev);
+    onWeekChange?.(formatDateKey(prev));
   };
 
   const handleNextWeek = () => {
     const next = new Date(currentWeekStart);
     next.setDate(next.getDate() + 7);
     setCurrentWeekStart(next);
+    onWeekChange?.(formatDateKey(next));
   };
 
   const handleTodayWeek = () => {
@@ -152,6 +159,7 @@ export const WeeklyCalendar: React.FC<WeeklyCalendarProps> = ({
     sunday.setDate(today.getDate() - dayOfWeek);
     sunday.setHours(0, 0, 0, 0);
     setCurrentWeekStart(sunday);
+    onWeekChange?.(formatDateKey(today));
 
     setMobileSelectedDay('ALL');
   };
