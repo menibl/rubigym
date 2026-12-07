@@ -28,6 +28,7 @@ import { invoiceCustomerName, hasFullPersonName } from '../shared/person-name.js
 import { prepareFamilyPayerTransfer } from '../shared/family-payer-transfer.js';
 import { transferFingerprint, inspectFamilyPayerTransfer } from './family-payer-transfer.js';
 import { changePersonalBooking } from '../shared/personal-booking.js';
+import { changeCalendarBooking, preserveCalendarBookings } from '../shared/calendar-booking.js';
 import { repeatedMonthlyPayments, repeatedPaymentMessage } from '../shared/monthly-payment-warning.js';
 import { invalidYouthPurchase } from '../shared/youth-plan.js';
 import { assertWorkoutProgramWrite, workoutProgramCollections } from '../shared/workout-program-sync.js';
@@ -2685,6 +2686,33 @@ const handleApi = async (request, env, url) => {
       }
       return json({ message: 'התוכנית עודכנה במקביל. יש לרענן ולנסות שוב.' }, 409, headers);
     }
+    if (url.pathname === '/api/bookings/calendar' && request.method === 'POST') {
+      const identity = await getIdentity();
+      if (!identity) return json({ message: 'יש להתחבר מחדש.' }, 401, headers);
+      const body = await request.json();
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const state = await loadClubState(identity.session.club_id);
+        if (!state) return json({ message: 'נתוני המועדון אינם זמינים.' }, 503, headers);
+        let changed;
+        try { changed = changeCalendarBooking(state.payload, identity.account.user_id, body); }
+        catch (error) { return json({ message: error.message, state: { revision: state.revision,
+          payload: payloadForUser(state.payload, identity.account.user_id, identity.account.role) } }, 422,
+          { ...headers, 'Cache-Control': 'private, no-store' }); }
+        let revision = state.revision;
+        if (changed.payload !== state.payload) {
+          const saved = await env.STATE_STORE.putClubState(identity.session.club_id, changed.payload, state.revision);
+          if (saved.conflict) continue;
+          revision = saved.revision;
+          // Notification failure must not turn a committed booking into a failed
+          // response. Retrying the operation returns the persisted receipt.
+          await notifyStateChange(state.payload, changed.payload, identity.session.club_id).catch(error => console.error('Booking notification deferred', error?.name));
+        }
+        return json({ receipt: changed.receipt, state: { revision,
+          payload: payloadForUser(changed.payload, identity.account.user_id, identity.account.role) } }, 200,
+          { ...headers, 'Cache-Control': 'private, no-store' });
+      }
+      return json({ message: 'היומן מתעדכן כעת. יש לנסות שוב; לא תיווצר הרשמה כפולה.' }, 409, headers);
+    }
     if (url.pathname === '/api/bookings/personal' && request.method === 'POST') {
       const identity = await getIdentity();
       if (!identity) return json({ message: 'יש להתחבר מחדש.' }, 401, headers);
@@ -2863,7 +2891,9 @@ const handleApi = async (request, env, url) => {
               && user.familyId && user.familyId === candidate.familyId));
         if (mayProvision) await env.STATE_STORE.upsertAccount(await accountFromUser(identity.session.club_id, candidate, candidate.password));
       }
-      const mergedBeforeAudit = mergePayloadForUser(current.payload, body.payload, identity.account.user_id, identity.account.role);
+      const mergedBeforeAudit = preserveCalendarBookings(current.payload,
+        mergePayloadForUser(current.payload, body.payload, identity.account.user_id, identity.account.role),
+        ['MANAGER', 'COACH'].includes(identity.account.role) ? body.calendarBookingBaseline : undefined);
       const merged = appendUserChangeMessages(
         current.payload,
         mergedBeforeAudit

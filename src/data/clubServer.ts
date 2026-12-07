@@ -6,6 +6,7 @@ import {freezeMember,requestMembershipCancellation,cancelMemberFreeze} from '../
 import { createDemoPayload } from './demoData';
 import { deleteClubUser, removeDeletedUserData } from '../../shared/user-deletion.js';
 import { changePersonalBooking } from '../../shared/personal-booking.js';
+import { changeCalendarBooking, preserveCalendarBookings, calendarBookingBaseline } from '../../shared/calendar-booking.js';
 import { preserveExerciseWorkingValues, updateExerciseWorkingValues } from '../../shared/exercise-working-values.js';
 import { workoutProgramBaseline, assertWorkoutProgramWrite } from '../../shared/workout-program-sync.js';
 import { clubArrivalChoices, recordClubArrival, clubArrivalResult, recordClubScan } from '../../shared/club-check-in.js';
@@ -75,8 +76,9 @@ const request = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
         ? 'השינוי גדול ממגבלת השמירה של השרת. יש לפנות למנהל המערכת.'
         : 'שירות המועדון אינו זמין כרגע.';
     const serverMessage = result.message === 'Request too large' ? fallback : result.message;
-    const error = new Error(serverMessage || fallback) as Error & { status?: number };
+    const error = new Error(serverMessage || fallback) as Error & { status?: number; state?: ClubStateEnvelope };
     error.status = response.status;
+    if (path === '/api/bookings/calendar' && response.status === 422 && result.state) error.state = result.state;
     throw error;
   }
   return result as T;
@@ -126,6 +128,18 @@ export async function announcementSmsTest(body: { announcementId: string; phone:
 }
 
 export type ClubStateEnvelope = { payload: Record<string, unknown>; revision: number; updated_at?: string };
+
+export type CalendarBookingInput = { action: 'BOOK' | 'CANCEL'; kind: 'SESSION' | 'OPEN_GYM'; sessionId: string; date: string; operationId: string; expectedOperationId?: string };
+export type CalendarBookingResult = { receipt: { id: string; status: string }; state: ClubStateEnvelope };
+export async function saveCalendarBooking(input: CalendarBookingInput): Promise<CalendarBookingResult> {
+  if (isPagesDemoMode()) {
+    const state = readDemoState();
+    const changed = changeCalendarBooking(state.payload, currentDemoUser()?.id, input);
+    const saved = changed.payload === state.payload ? state : writeDemoState({ payload: changed.payload, revision: state.revision + 1 });
+    return { receipt: changed.receipt, state: saved };
+  }
+  return request('/api/bookings/calendar', { method: 'POST', body: JSON.stringify(input) });
+}
 
 export async function saveExerciseWorkingValues(input: { planId: string; exerciseId: string; weightKg: string; restSeconds: string; expectedRevision: number }) {
   let result: { workingValues: NonNullable<import('../types').Exercise['workingValues']> };
@@ -598,10 +612,11 @@ export const saveClubState = async (payload: Record<string, unknown>, expectedRe
     if (readDemoState().revision !== current.revision || currentDemoUser()?.id !== actor?.id) {
       const error = new Error('STATE_CONFLICT') as Error & {status?: number}; error.status = 409; throw error;
     }
-    const next = { payload: removeDeletedUserData(preserveExerciseWorkingValues(current.payload,
-      preserveCoachArrivalAudit(current.payload, { ...payload, users: staff.users })), current.payload.deletedUserIds || []), revision: current.revision + 1 };
+    const next = { payload: preserveCalendarBookings(current.payload, removeDeletedUserData(preserveExerciseWorkingValues(current.payload,
+      preserveCoachArrivalAudit(current.payload, { ...payload, users: staff.users })), current.payload.deletedUserIds || []),
+      ['MANAGER', 'COACH'].includes(actor?.role || '') ? calendarBookingBaseline(base) : undefined), revision: current.revision + 1 };
     commitDemoStaffSave(localStorage, DEMO_STATE_KEY, DEMO_PASSWORDS_KEY, next, { ...demoPasswords(), ...staff.updates });
     return { revision: next.revision };
   }
-  return request<{ revision: number; generatedMessages?: import('../types').Message[] }>('/api/state', { method: 'PUT', body: JSON.stringify({ payload, expectedRevision, programBaseline }) });
+  return request<{ revision: number; generatedMessages?: import('../types').Message[] }>('/api/state', { method: 'PUT', body: JSON.stringify({ payload, expectedRevision, programBaseline, calendarBookingBaseline: calendarBookingBaseline(base) }) });
 };
