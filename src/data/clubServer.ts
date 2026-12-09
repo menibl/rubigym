@@ -16,6 +16,7 @@ import {buildDemoChatAccounts,createDemoVerifier,checkDemoVerifier,validDemoVeri
 import {STAGING_CONVERSATION_ENABLED,assertOriginalTestUrl} from '../prototype/integration';
 import {assertDemoStaffReset, commitDemoStaffSave, findDemoLoginUser, prepareDemoStaffSave, withoutDemoCredentials} from './demoStaffAuth';
 import {calendarViewerPayload} from '../../server/calendar-viewer.js';
+import { bookingHistoryFromPayload } from '../../shared/booking-ledger.js';
 
 const DEMO_STATE_KEY = 'baly_pages_demo_state_v1';
 const DEMO_SESSION_KEY = 'baly_pages_demo_session_v1';
@@ -129,16 +130,50 @@ export async function announcementSmsTest(body: { announcementId: string; phone:
 
 export type ClubStateEnvelope = { payload: Record<string, unknown>; revision: number; updated_at?: string };
 
-export type CalendarBookingInput = { action: 'BOOK' | 'CANCEL'; kind: 'SESSION' | 'OPEN_GYM'; sessionId: string; date: string; operationId: string; expectedOperationId?: string };
+export type CalendarBookingInput = { action: 'BOOK' | 'CANCEL'; kind: 'SESSION' | 'OPEN_GYM'; sessionId: string; date: string; operationId: string; expectedOperationId?: string; confirmCancellation?: boolean };
 export type CalendarBookingResult = { receipt: { id: string; status: string }; state: ClubStateEnvelope };
+export type CalendarFeed = { revision: number; serverTime: string; unchanged?: boolean; sessions?: import('../types').TrainingSession[];
+  openGymSessions?: import('../types').OpenGymSession[]; users?: User[] };
+export type BookingHistoryEvent = { id: string; requestId?: string; actorId: string; kind: string; sessionId: string; title: string; date: string; time: string;
+  action: string; status: string; at?: string; recordedAt?: string; reason?: string; source?: string };
+export async function getCalendarFeed(sinceRevision?: number, signal?: AbortSignal): Promise<CalendarFeed> {
+  if (isPagesDemoMode()) {
+    const actor = currentDemoUser();
+    if (!actor || ![UserRole.MANAGER,UserRole.COACH,UserRole.CALENDAR_VIEWER].includes(actor.role)) throw new Error('היומן זמין לצוות בלבד.');
+    const state = readDemoState(), view = calendarViewerPayload(state.payload, actor.id);
+    return { revision: state.revision, serverTime: new Date().toISOString(), ...(sinceRevision === state.revision ? { unchanged: true } : {
+      sessions: view.sessions, openGymSessions: view.openGymSessions, users: view.users as User[] }) };
+  }
+  return request(`/api/bookings/calendar-view${sinceRevision === undefined ? '' : `?sinceRevision=${sinceRevision}`}`, { signal });
+}
+export async function getBookingHistory(input: { userId?: string; date?: string; before?: { at: string; id: string } } = {}) {
+  if (isPagesDemoMode()) {
+    const actor = currentDemoUser(), userId = input.userId || actor?.id;
+    if (!actor || (userId !== actor.id && ![UserRole.MANAGER,UserRole.COACH].includes(actor.role))) throw new Error('אין הרשאה להיסטוריה זו.');
+    let audit: BookingHistoryEvent[] = [];
+    try { audit = JSON.parse(localStorage.getItem('baly_demo_booking_audit_v1') || '[]'); } catch { /* no audit yet */ }
+    const events = [...audit.filter(event => event.actorId === userId), ...bookingHistoryFromPayload(readDemoState().payload, userId)];
+    return { events: [...new Map(events.map(event => [event.id, event])).values()].filter(event => !input.date || event.date === input.date), next: null };
+  }
+  const query = new URLSearchParams();
+  if (input.userId) query.set('userId', input.userId);
+  if (input.date) query.set('date', input.date);
+  if (input.before) { query.set('beforeAt', input.before.at); query.set('beforeId', input.before.id); }
+  return request<{ events: BookingHistoryEvent[]; next: { at: string; id: string } | null }>(`/api/bookings/history?${query}`);
+}
 export async function saveCalendarBooking(input: CalendarBookingInput): Promise<CalendarBookingResult> {
+  try {
   if (isPagesDemoMode()) {
     const state = readDemoState();
     const changed = changeCalendarBooking(state.payload, currentDemoUser()?.id, input);
     const saved = changed.payload === state.payload ? state : writeDemoState({ payload: changed.payload, revision: state.revision + 1 });
+    const existing: BookingHistoryEvent[] = JSON.parse(localStorage.getItem('baly_demo_booking_audit_v1') || '[]');
+    const events = bookingHistoryFromPayload(saved.payload, currentDemoUser()?.id);
+    localStorage.setItem('baly_demo_booking_audit_v1', JSON.stringify([...new Map([...existing, ...events].map(event => [event.id, event])).values()]));
     return { receipt: changed.receipt, state: saved };
   }
-  return request('/api/bookings/calendar', { method: 'POST', body: JSON.stringify(input) });
+  return await request('/api/bookings/calendar', { method: 'POST', body: JSON.stringify(input) });
+  } finally { if (typeof window !== 'undefined') window.dispatchEvent(new Event('baly:booking-history')); }
 }
 
 export async function saveExerciseWorkingValues(input: { planId: string; exerciseId: string; weightKg: string; restSeconds: string; expectedRevision: number }) {

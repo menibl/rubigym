@@ -5,6 +5,7 @@ import { GroupWorkoutLiveStatus, getGroupWorkoutStatus, sendGroupWorkoutCommand,
 import { GroupWorkoutProgram, OpenGymSession, TrainingSession, User, UserRole, WorkoutPlan } from '../types';
 import { WeeklyCalendar } from './WeeklyCalendar';
 import { RegistrationNames } from './RegistrationNames';
+import { TrainingCategoryBoard } from './TrainingCategoryBoard';
 import { isCancelledOccurrence } from '../../shared/scheduled-occurrence.js';
 import { activateClubDisplay, clubDisplayUrl } from '../data/clubDisplayRemote';
 import { personalPlanToDisplayProgram } from '../data/workoutAssignment';
@@ -175,44 +176,19 @@ export const CoachTrainingMode: React.FC<CoachTrainingModeProps> = ({ activeUser
     window.alert('התוכנית הקבוצתית שובצה לאימון ונפתחה לצפייה למתאמנים הרשומים.');
   };
 
-  const updateParticipantGroup = (program: GroupWorkoutProgram, session: TrainingSession, participantId: string, groupIndex: number) => {
+  const updateParticipantGroup = (program: GroupWorkoutProgram, session: TrainingSession, participantId: string, groupIndex: number, rosterUsers = users) => {
     onUpdateGroupWorkoutPrograms(groupWorkoutPrograms.map(item => item.id === program.id
-      ? assignRosterGroup(item, session.registeredUsers, users, participantId, groupIndex) : item));
+      ? assignRosterGroup(item, session.registeredUsers, rosterUsers, participantId, groupIndex) : item));
   };
 
   return <section className="space-y-3 p-3 sm:p-5" dir="rtl">
-    <div className="rounded-2xl bg-gradient-to-l from-slate-950 to-indigo-950 p-4 text-white">
-      <div className="flex items-center gap-2"><CalendarDays className="text-indigo-300" size={20} /><h2 className="text-xl font-black">לוח האימונים של המועדון</h2></div>
-      <p className="mt-1 text-xs text-slate-300">כל האימונים, התוכניות והשליטה במסך במקום אחד</p>
-      <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl bg-white/10 p-1">
-        <button type="button" onClick={() => setScheduleView('DAY')} className={`min-h-10 rounded-lg text-xs font-black ${scheduleView === 'DAY' ? 'bg-white text-slate-950' : 'text-white'}`}>תצוגה יומית</button>
-        <button type="button" onClick={() => setScheduleView('WEEK')} className={`min-h-10 rounded-lg text-xs font-black ${scheduleView === 'WEEK' ? 'bg-white text-slate-950' : 'text-white'}`}>תצוגה שבועית</button>
-      </div>
-      <div className="mt-3 grid grid-cols-[auto_1fr_auto] gap-2">
-        <button type="button" onClick={() => shiftSchedule(-1)} className="min-h-11 rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-black text-white" aria-label={scheduleView === 'WEEK' ? 'הצגת השבוע הקודם' : 'הצגת היום הקודם'}>{scheduleView === 'WEEK' ? 'שבוע קודם' : 'יום קודם'}</button>
-        <input type="date" value={selectedScheduleDate} onChange={event => setSelectedScheduleDate(event.target.value)} className="min-h-11 w-full rounded-xl border border-white/20 bg-white px-3 text-center font-bold text-slate-900" aria-label="בחירת תאריך, כולל תאריכים ואימונים מהעבר" />
-        <button type="button" onClick={() => shiftSchedule(1)} className="min-h-11 rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-black text-white" aria-label={scheduleView === 'WEEK' ? 'הצגת השבוע הבא' : 'הצגת היום הבא'}>{scheduleView === 'WEEK' ? 'שבוע הבא' : 'יום הבא'}</button>
-      </div>
-      <button type="button" onClick={returnToToday} className="mt-2 min-h-10 w-full rounded-xl bg-amber-300 px-3 text-xs font-black text-slate-950">חזרה להיום</button>
-      <p className="mt-2 text-center text-[11px] font-bold text-slate-200">אפשר לבחור כל תאריך כדי לצפות גם באימונים שכבר התקיימו.</p>
-    </div>
-    {scheduleView === 'WEEK' && <WeeklyCalendar key={selectedScheduleDate} role={UserRole.CALENDAR_VIEWER}
-      activeUser={activeUser} users={users} sessions={sessions} openGymSessions={openGymSessions}
-      initialDate={selectedScheduleDate} onWeekChange={setSelectedScheduleDate} />}
-    {scheduleView === 'DAY' && dailyOpenGym.map(item => <article key={item.id} className="rounded-2xl border border-amber-400/40 bg-white p-4">
-      <h3 className="font-bold text-slate-900">Open Gym · {item.date} · <span dir="ltr">{item.timeSlot}</span></h3>
-      <p className="mt-2 text-xs text-slate-600">{item.registeredUsers.length}/{item.maxParticipants} נרשמים</p>
-      <RegistrationNames ids={item.registeredUsers} users={users} />
-      {item.waitlistUsers.length > 0 && <div className="mt-3"><p className="text-xs font-bold text-amber-700">בהמתנה: {item.waitlistUsers.length}</p><RegistrationNames ids={item.waitlistUsers} users={users} /></div>}
-    </article>)}
-    {scheduleView === 'WEEK' && displayedSessions.length > 0 && <h3 className="text-sm font-bold text-slate-700">תוכניות לאימוני השבוע</h3>}
-    {displayedSessions.map(session => {
+    <TrainingCategoryBoard user={activeUser} users={users} sessions={sessions} openGymSessions={openGymSessions} renderSession={(session, calendarUsers) => {
       const isPastSession = sessionDateTime(session).getTime() < Date.now();
       const program = groupWorkoutPrograms.find(item => item.id === session.assignedGroupWorkoutProgramId)
         || groupWorkoutPrograms.find(item => item.sessionId === session.id);
-      const roster = registrationRoster(session.registeredUsers, users, program?.participants);
+      const roster = registrationRoster(session.registeredUsers, calendarUsers, program?.participants);
       const traineeId = session.targetTraineeId || session.registeredUsers[0] || session.coTrainees?.[0];
-      const trainee = users.find(user => user.id === traineeId);
+      const trainee = calendarUsers.find(user => user.id === traineeId);
       const assignedPersonalPlan = workoutPlans.find(plan => plan.id === session.assignedWorkoutPlanId)
         || workoutPlans.find(plan => plan.sessionId === session.id);
       const personalPlan = assignedPersonalPlan;
@@ -242,8 +218,10 @@ export const CoachTrainingMode: React.FC<CoachTrainingModeProps> = ({ activeUser
           {!program && <button onClick={() => setLibraryPickerSession(session)} disabled={groupLibrary.length === 0} className="mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-indigo-700 px-4 py-3 text-sm font-black text-white disabled:opacity-40"><Library size={17} /> {groupLibrary.length ? 'בחר ושבץ תוכנית מהמאגר' : 'אין תוכניות קבוצתיות במאגר'}</button>}
         </>}
       </article>;
-    })}
-    {scheduleView === 'DAY' && displayedSessions.length === 0 && dailyOpenGym.length === 0 && <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center"><CalendarDays className="mx-auto text-slate-300" size={34} /><p className="mt-3 text-sm font-black text-slate-600">אין אימונים במועד שנבחר</p></div>}
+    }} />
+    <details className="rounded-xl border border-zinc-700 p-3 text-zinc-100"><summary className="cursor-pointer font-bold">לוח שבועי נוסף</summary>
+      <WeeklyCalendar role={UserRole.CALENDAR_VIEWER} activeUser={activeUser} users={users} sessions={sessions} openGymSessions={openGymSessions} initialDate={selectedScheduleDate} onWeekChange={setSelectedScheduleDate} />
+    </details>
     <WorkoutLibraryPickerDialog
       open={Boolean(libraryPickerSession)}
       fixedKind={libraryPickerSession?.isPersonalTraining ? 'PERSONAL' : 'GROUP'}

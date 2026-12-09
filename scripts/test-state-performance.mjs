@@ -22,7 +22,7 @@ try{
   const users=Array.from({length:60},(_,i)=>({id:`fixture-${i}`,name:`Fixture User ${i}`,username:`fixture-${i}`,role:i===0 ? 'MANAGER':'TRAINEE',
     healthDeclaration:{fixtureAttachment:'x'.repeat(32768)},healthDeclarationHistory:[],paymentReminderExempt:false,
     membershipStatus:'ACTIVE',membershipType:'OPEN_GYM',membershipExpiry:'2099-01-01',offlinePaymentApproved:true}));
-  const initial={users,settings:{},sessions:[],openGymSessions:[{id:'fixture-slot',date:'2098-01-01',time:'07:00',registeredUsers:[],maxParticipants:10}],messages:[],payments:[],workoutPlans:[],groupWorkoutPrograms:[],
+  const initial={users,settings:{},sessions:[],openGymSessions:[{id:'fixture-slot',date:'2098-01-01',timeSlot:'07:00-08:00',registeredUsers:[],waitlistUsers:[],maxParticipants:10}],messages:[],payments:[],workoutPlans:[],groupWorkoutPrograms:[],
     coachPdfDocuments:[{id:'large-fixture',text:'x'.repeat(2*1024*1024)}]};
   await store.putClubState(club,initial,0);
   for(const user of users)await store.upsertAccount({clubId:club,userId:user.id,username:user.username,role:user.role,passwordHash:'fixture-disabled',profile:user});
@@ -87,20 +87,23 @@ try{
   assert.equal(fresh.revision,String(Number(legacy.revision)+1));
   const trainees=await Promise.all([2,3].map(i=>createAuthenticatedSession(store,club,users[i].id)));
   const bookingBase=await store.getClubState(club);
-  const booking=(state,id)=>({...state.payload,openGymSessions:state.payload.openGymSessions.map(slot=>({...slot,registeredUsers:[...new Set([...slot.registeredUsers,id])]}))});
-  const registrations=await Promise.all([2,3].map((i,index)=>call('PUT',{
-    payload:booking(bookingBase,users[i].id),expectedRevision:bookingBase.revision},trainees[index].cookie)));
-  assert.deepEqual(registrations.map(r=>r.status).sort(),[200,409]);
-  const loser=registrations.findIndex(r=>r.status===409),latest=await store.getClubState(club);
-  const retry=await call('PUT',{payload:booking(latest,users[loser+2].id),expectedRevision:latest.revision},trainees[loser].cookie);
-  assert.equal(retry.status,200,await retry.clone().text());
+  await store.putClubState(club,{...bookingBase.payload,users:bookingBase.payload.users.map(user=>['fixture-2','fixture-3'].includes(user.id)
+    ? {...user,healthDeclarationSigned:true,healthDeclarationDate:new Date().toISOString().slice(0,10)}:user)},bookingBase.revision);
+  const register=index=>worker.fetch(new Request('http://127.0.0.1/api/bookings/calendar',{method:'POST',
+    headers:{Cookie:trainees[index].cookie,'Content-Type':'application/json'},
+    body:JSON.stringify({kind:'OPEN_GYM',sessionId:'fixture-slot',date:'2098-01-01',action:'BOOK',operationId:`fixture-performance-${index}`})}),env);
+  const registrations=await Promise.all([register(0),register(1)]);
+  assert.deepEqual(registrations.map(r=>r.status),[200,200]);
+  const savedRevision=(await store.getClubState(club)).revision;
+  assert.equal((await register(0)).status,200);
+  assert.equal((await store.getClubState(club)).revision,savedRevision);
   assert.deepEqual((await store.getClubState(club)).payload.openGymSessions[0].registeredUsers.slice().sort(),['fixture-2','fixture-3']);
   console.log(JSON.stringify({ok:true,fixtureOnly:true,users:users.length,unchangedSaveAccountUpdates:0,changedSaveAccountUpdates:1,
     unchangedBaselineAccountRoundTrips:users.length*2,payloadBytes:JSON.stringify(initial).length,
     projectionBytes:JSON.stringify(projected).length,projectedPollMs,legacyFallbackPollMs,
     checks:['HTTP saves update only changed profiles','two SQL pools preserve revision conflicts',
       'account/state/projection rollback together','legacy writer and missing projection fail safely to canonical data',
-      'normal request identity excludes full profile/hash','concurrent trainee bookings retain both registrations after conflict retry'],realCharges:0,realSms:0}));
+      'normal request identity excludes full profile/hash','direct SQL booking actions serialize and retries retain both registrations'],realCharges:0,realSms:0}));
 }finally{
   globalThis.fetch=originalFetch;
   await store.close();await other.close();await sql.end();

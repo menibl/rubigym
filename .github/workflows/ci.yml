@@ -98,6 +98,7 @@ jobs:
         run: |
           node --test server/calendar-booking.test.js
           pnpm exec tsx --test src/data/calendarBooking.test.ts
+          pnpm exec tsx --test src/data/trainingCategoryBoard.test.ts src/data/liveCalendar.test.ts
           node scripts/test-calendar-booking-sync.mjs 55439 --isolated-postgres
           node scripts/test-calendar-booking-sync.mjs 55439 --isolated-postgres --reverse-race
       - name: Test automatic member freeze over isolated HTTP and PostgreSQL without providers
