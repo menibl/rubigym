@@ -5,6 +5,7 @@
 
 import React, { useRef, useState } from 'react';
 import { UnpaidTraineesList } from './UnpaidTraineesList';
+import { TrainingCategoryBoard } from './TrainingCategoryBoard';
 import { activeDebtTrainees } from '../data/unpaidTrainees';
 import { publishClubAnnouncement } from '../data/clubServer';
 import { AnnouncementSmsTest } from './AnnouncementSmsTest';
@@ -267,7 +268,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [newCoach, setNewCoach] = useState({ name: '', username: '', password: '', phone: '', email: '' });
   const [newCoachReadOnly, setNewCoachReadOnly] = useState(true);
   const [sessionSearch, setSessionSearch] = useState('');
-  const [sessionViewMode, setSessionViewMode] = useState<'CALENDAR' | 'TABLE'>('CALENDAR');
+  const [sessionViewMode, setSessionViewMode] = useState<'CATEGORIES' | 'CALENDAR' | 'TABLE'>('CATEGORIES');
   const [penaltySearch, setPenaltySearch] = useState('');
   const [newMembershipPlan, setNewMembershipPlan] = useState({
     label: '',
@@ -1037,7 +1038,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         : 'text-slate-700 hover:text-slate-900'
                     }`}
                   >
-                    📅 לוח שנה שבועי
+                    📅 לוח שנה שבועי נוסף
                   </button>
                   <button
                     type="button"
@@ -1048,7 +1049,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         : 'text-slate-700 hover:text-slate-900'
                     }`}
                   >
-                    📋 טבלת ניהול
+                    📋 טבלת ניהול נוספת
                   </button>
                 </div>
               </div>
@@ -1077,6 +1078,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
             </div>
 
+            <button type="button" onClick={() => setSessionViewMode('CATEGORIES')} className="mb-3 min-h-11 rounded-xl border border-amber-400 bg-zinc-900 px-4 font-bold text-amber-300">תצוגת אישי / Open Gym / קבוצות</button>
+            {sessionViewMode === 'CATEGORIES' && <TrainingCategoryBoard user={activeUser} users={users} sessions={sessions} openGymSessions={openGymSessions}
+              renderSession={session => <button type="button" onClick={() => setEditingSession(session)} className="min-h-11 rounded-xl bg-amber-300 px-4 font-bold text-zinc-950">עריכת פרטי האימון</button>} />}
             {/* WEEKLY CALENDAR VIEW FOR ADMIN */}
             {sessionViewMode === 'CALENDAR' && (
               <WeeklyCalendar

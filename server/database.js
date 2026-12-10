@@ -6,6 +6,8 @@ import { deleteClubUser, removeDeletedUserData } from '../shared/user-deletion.j
 import { validateUsernameChange } from '../shared/username-change.js';
 import { persistFamilyPayerTransfer } from './family-payer-transfer.js';
 import { hydrateFamilyTransferAudit, preserveTransferredFamilyHeads } from '../shared/family-payer-transfer.js';
+import { bookingLedgerSchema, commitCalendarBooking, protectAndJournalBookingWrite } from './calendar-booking-store.js';
+import { hydrateBookingLedger } from '../shared/booking-ledger.js';
 
 const { Pool } = pg;
 
@@ -195,8 +197,41 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
     ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS last_failure_at timestamptz;
     ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS last_error text;
   `);
+  await pool.query(bookingLedgerSchema);
+  const writeBookingState = async (client, clubId, payload, revision, previous) => {
+    await client.query('UPDATE club_state SET payload=$2,revision=$3,updated_at=now() WHERE club_id=$1', [clubId, payload, revision]);
+    const members = (payload.users || []).map(user => ({ id: user.id, registrationIncomplete: user.registrationIncomplete ?? null }));
+    await client.query(`INSERT INTO club_state_access(club_id,revision,members) VALUES($1,$2,$3)
+      ON CONFLICT(club_id) DO UPDATE SET revision=EXCLUDED.revision,members=EXCLUDED.members`, [clubId, revision, JSON.stringify(members)]);
+    for (const user of changedAccountUsers(previous.users, payload.users)) await persistAccountIdentity(client, clubId, user);
+  };
   return {
     supportsAtomicAccountIdentitySync: true,
+    async changeCalendarBooking(clubId, actorId, input) {
+      return commitCalendarBooking(pool, clubId, actorId, input, writeBookingState);
+    },
+    async getCalendarSnapshot(clubId, sinceRevision) {
+      const result = await pool.query(`SELECT state.revision,
+        CASE WHEN state.revision=$2 THEN NULL ELSE jsonb_build_object('sessions',state.payload->'sessions','openGymSessions',state.payload->'openGymSessions',
+          'deletedUserIds',state.payload->'deletedUserIds','users',(SELECT jsonb_agg(jsonb_build_object('id',u->>'id','name',u->>'name','role',u->>'role'))
+            FROM jsonb_array_elements(state.payload->'users') u)) END AS payload,
+        CASE WHEN state.revision=$2 THEN NULL ELSE (SELECT jsonb_agg(jsonb_build_object('kind',kind,'snapshot',snapshot)) FROM calendar_booking_occurrences WHERE club_id=$1) END AS booking_rows
+        FROM club_state state WHERE state.club_id=$1`, [clubId, /^\d+$/.test(String(sinceRevision)) ? Number(sinceRevision) : null]);
+      const state = result.rows[0];
+      return state ? { revision: Number(state.revision), ...(state.payload ? { payload: hydrateBookingLedger(state.payload, state.booking_rows || []) } : { unchanged: true }) } : null;
+    },
+    async getBookingHistory(clubId, actorId, { date, beforeAt, beforeId, limit = 100 } = {}) {
+      const result = await pool.query(`SELECT event_id,recorded_at,event,
+        to_char(recorded_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_at FROM calendar_booking_events
+        WHERE club_id=$1 AND actor_id=$2 AND ($3::text IS NULL OR event->>'date'=$3)
+          AND ($4::timestamptz IS NULL OR (recorded_at,event_id)<($4::timestamptz,$5::text))
+        ORDER BY recorded_at DESC,event_id DESC LIMIT $6`, [clubId, actorId, date || null, beforeAt || null, beforeId || null, limit + 1]);
+      const rows = result.rows.slice(0, limit), last = rows.at(-1);
+      const archived = await pool.query('SELECT kind,session_id FROM calendar_booking_occurrences WHERE club_id=$1', [clubId]);
+      return { events: rows.map(row => ({ ...row.event, recordedAt: row.recorded_at.toISOString() })),
+        archived: archived.rows.map(row => `${row.kind}:${row.session_id}`),
+        next: result.rows.length > limit && last ? { at: last.cursor_at, id: last.event_id } : null };
+    },
     async getRecurringContinuation(clubId, orderId) {
       const result = await pool.query('SELECT user_id,encrypted_checkout FROM recurring_checkout_continuations WHERE club_id=$1 AND order_id=$2', [clubId, orderId]);
       return result.rows[0] || null;
@@ -264,13 +299,16 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
       return result.rows[0]?.settings || null;
     },
     async getClubState(clubId) {
-      const result = await pool.query('SELECT payload, revision, updated_at FROM club_state WHERE club_id=$1', [clubId]);
+      const result = await pool.query(`SELECT payload,revision,updated_at,
+        (SELECT jsonb_agg(jsonb_build_object('kind',kind,'snapshot',snapshot)) FROM calendar_booking_occurrences WHERE club_id=$1) AS booking_rows
+        FROM club_state WHERE club_id=$1`, [clubId]);
       const state = result.rows[0];
       if (!state) return null;
       const audit = await pool.query('SELECT record FROM family_payer_transfer_audit WHERE club_id=$1 ORDER BY approved_at,transfer_id', [clubId]);
-      return { ...state, payload: hydrateFamilyTransferAudit(state.payload, audit.rows.map(row => row.record)) };
+      const { booking_rows, ...envelope } = state;
+      return { ...envelope, payload: hydrateBookingLedger(hydrateFamilyTransferAudit(state.payload, audit.rows.map(row => row.record)), booking_rows || []) };
     },
-    async putClubState(clubId, payload, expectedRevision, {syncAccountIdentities=false}={}) {
+    async putClubState(clubId, payload, expectedRevision, {syncAccountIdentities=false, ...bookingOptions}={}) {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
@@ -288,6 +326,7 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
           if (authoritative.familyPayerTransfers?.length) payload = preserveTransferredFamilyHeads(authoritative, { ...payload,
             familyPayerTransfers: authoritative.familyPayerTransfers, recurringInvoicePayers: authoritative.recurringInvoicePayers });
         }
+        payload = await protectAndJournalBookingWrite(client, clubId, current.rows[0]?.payload || {}, payload, bookingOptions);
         await client.query(`INSERT INTO club_state (club_id,payload,revision) VALUES ($1,$2,$3)
           ON CONFLICT (club_id) DO UPDATE SET payload=EXCLUDED.payload,revision=EXCLUDED.revision,updated_at=now()`, [clubId, payload, nextRevision]);
         // Revision and access projection are committed together. Old images and

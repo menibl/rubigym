@@ -37,6 +37,8 @@ import { PendingCheckoutRecovery } from './PendingCheckoutRecovery';
 import { getGenderLabel } from '../data/userProfile';
 import { WeeklyCalendar } from './WeeklyCalendar';
 import { BookingCategoryPicker } from './BookingCategoryPicker';
+import { BookingHistoryPanel } from './BookingHistoryPanel';
+import { recordBookingAttempt } from '../data/bookingAttempt';
 import { BookingFilter, matchesBookingCategory, traineeBookingCategories } from '../data/traineeBookingFilter';
 import { resolveSessionProgram } from '../data/sessionProgram';
 import { nextBookedSession } from '../data/nextBookedSession';
@@ -950,8 +952,10 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
 
   const calendarBookingInFlight = useRef(false);
   const operationIds = useRef<Record<string, string>>({});
-  const submitCalendarBooking = async (item: TrainingSession | OpenGymSession, kind: 'SESSION' | 'OPEN_GYM', action: 'BOOK' | 'CANCEL') => {
+  const [calendarCancellation, setCalendarCancellation] = useState<{ item: TrainingSession | OpenGymSession; kind: 'SESSION' | 'OPEN_GYM' } | null>(null);
+  const submitCalendarBooking = async (item: TrainingSession | OpenGymSession, kind: 'SESSION' | 'OPEN_GYM', action: 'BOOK' | 'CANCEL', confirmed = false) => {
     if (calendarBookingInFlight.current) return;
+    if (action === 'CANCEL' && !confirmed) { setCalendarCancellation({ item, kind }); return; }
     calendarBookingInFlight.current = true;
     const key = ['baly-booking-v1', activeUser.id, kind, item.id, action].join(':');
     try {
@@ -962,21 +966,29 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
       operationIds.current[key] = operationId;
       try { sessionStorage.setItem(key, operationId); } catch { /* in-memory fallback */ }
       const operations = (item as typeof item & { bookingOperations?: { actorId: string; id: string }[] }).bookingOperations || [];
+      const intent: CalendarBookingInput = { action, kind, sessionId: item.id, date: item.date, operationId,
+        ...(action === 'CANCEL' ? { confirmCancellation: true } : {}),
+        expectedOperationId: operations.filter(op => op.actorId === activeUser.id).at(-1)?.id };
+      recordBookingAttempt(undefined, activeUser.id, intent, { title: 'title' in item ? item.title : 'Open Gym', time: 'timeSlot' in item ? item.timeSlot : item.time }, 'PENDING');
       showFeedback(action === 'BOOK' ? 'שומר הרשמה בשרת…' : 'שומר ביטול בשרת…');
-      const receipt = await onChangeBooking({ action, kind, sessionId: item.id, date: item.date, operationId,
-        expectedOperationId: operations.filter(op => op.actorId === activeUser.id).at(-1)?.id });
+      const receipt = await onChangeBooking(intent);
+      recordBookingAttempt(undefined, activeUser.id, intent, { title: 'title' in item ? item.title : 'Open Gym', time: 'timeSlot' in item ? item.timeSlot : item.time }, 'ACKNOWLEDGED');
       delete operationIds.current[key];
       try { sessionStorage.removeItem(key); } catch { /* no storage */ }
       showFeedback(receipt.status === 'REGISTERED' ? 'נרשמת בהצלחה! ההרשמה נשמרה בשרת.'
         : receipt.status === 'WAITLISTED' ? 'האימון מלא. ההצטרפות לרשימת ההמתנה נשמרה בשרת.'
         : receipt.status === 'CANCELLED_LATE' ? 'הביטול נשמר בשרת. זהו ביטול מאוחר לפי תנאי המועדון.' : 'הביטול נשמר בשרת.');
     } catch (error) {
+      const attemptId = operationIds.current[key];
+      if (attemptId) recordBookingAttempt(undefined, activeUser.id, { action, kind, sessionId: item.id, date: item.date, operationId: attemptId },
+        { title: 'title' in item ? item.title : 'Open Gym', time: 'timeSlot' in item ? item.timeSlot : item.time },
+        (error as Error & { status?: number }).status === 422 ? 'REJECTED' : 'UNCONFIRMED', (error as Error).message);
       if ((error as Error & { status?: number }).status === 422) {
         delete operationIds.current[key];
         try { sessionStorage.removeItem(key); } catch { /* no storage */ }
       }
       showFeedback((error as Error).message || 'לא התקבל אישור שמירה. יש לנסות שוב; לא תיווצר הרשמה כפולה.', 'error');
-    } finally { calendarBookingInFlight.current = false; }
+    } finally { calendarBookingInFlight.current = false; window.dispatchEvent(new Event('baly:booking-history')); }
   };
 
   // BOOK / JOIN WAITLIST (Section 5.1 & 5.2)
@@ -1154,6 +1166,15 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
 
   return (
     <div className="space-y-6 trainee-app" id="trainee-dashboard">
+      <BookingHistoryPanel userId={activeUser.id} />
+      {calendarCancellation && <div className="fixed inset-0 z-[80] grid place-items-center bg-black/75 p-4"><section role="dialog" aria-modal="true" aria-labelledby="cancel-registration-title" className="w-full max-w-md space-y-4 rounded-2xl border border-amber-400 bg-zinc-950 p-5 text-zinc-100">
+        <h2 id="cancel-registration-title" className="text-xl font-bold text-amber-300">אישור ביטול הרשמה</h2>
+        <p>האם לבטל את ההרשמה של {activeUser.name} ל־{'title' in calendarCancellation.item ? calendarCancellation.item.title : 'Open Gym'}?</p>
+        <p>{calendarCancellation.item.date} · <span dir="ltr">{'timeSlot' in calendarCancellation.item ? calendarCancellation.item.timeSlot : calendarCancellation.item.time}</span></p>
+        <p className="text-sm text-zinc-300">רק אישור מפורש יבטל את ההרשמה. התיעוד יישמר בהיסטוריה. תנאי ביטול מאוחר ממשיכים לחול.</p>
+        <button type="button" className="min-h-12 w-full rounded-xl bg-amber-300 p-3 font-bold text-zinc-950" onClick={() => setCalendarCancellation(null)}>לא, להישאר רשום</button>
+        <button type="button" className="min-h-12 w-full rounded-xl border border-red-400 p-3 font-bold text-red-300" onClick={() => { const choice = calendarCancellation; setCalendarCancellation(null); void submitCalendarBooking(choice.item, choice.kind, 'CANCEL', true); }}>כן, בטל הרשמה</button>
+      </section></div>}
       {freezeTargetId && <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/70 p-4"><section role="dialog" aria-modal="true" aria-labelledby="freeze-month-title" className="w-full max-w-md space-y-4 rounded-2xl border border-amber-400 bg-slate-950 p-5 text-right text-white">
         <h2 id="freeze-month-title" className="text-lg font-bold">בחירת חודש להקפאת המנוי — {users.find(u=>u.id===freezeTargetId)?.name}</h2>
         <label className="block">חודש ושנת ההקפאה<input aria-label="חודש ושנת ההקפאה" type="month" min={clubDate().slice(0,7)} value={freezeMonth} onChange={event=>{setFreezeMonth(event.target.value);setFreezeError('');}} className="mt-2 min-h-11 w-full rounded-xl border border-slate-500 bg-slate-900 p-3 text-white"/></label>

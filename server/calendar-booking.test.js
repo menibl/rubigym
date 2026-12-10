@@ -13,7 +13,7 @@ const fixture = () => ({ users: [member('a'), member('b'), member('c')], setting
   sessions: [session('group'), session('other', '20:00')], openGymSessions: [{ ...session('gym'), timeSlot: '19:00-20:00' }], attendanceLogs: [] });
 let counter = 0;
 const input = (action = 'BOOK', kind = 'SESSION', sessionId = 'group', expectedOperationId) => ({ action, kind, sessionId,
-  date: '2026-12-14', operationId: `fixture-operation-${++counter}`, expectedOperationId });
+  date: '2026-12-14', operationId: `fixture-operation-${++counter}`, expectedOperationId, ...(action === 'CANCEL' ? { confirmCancellation: true } : {}) });
 const change = (state, actor, request) => changeCalendarBooking(state, actor, request, now);
 
 test('no mutation of existing registrations; duplicate request and duplicate click debit once', () => {
@@ -48,6 +48,17 @@ test('last seat, waitlist, atomic cancellation/promotion, retry and stale cancel
   assert.equal(change(state, 'a', cancel).payload, state);
   assert.ok(change(state, 'a', cancel).payload.sessions[0].registeredUsers.includes('a'));
   assert.throws(() => change(state, 'a', input('CANCEL', 'SESSION', 'group', bookA.operationId)), /ממכשיר אחר/);
+});
+
+test('a second click cannot cancel an accepted booking without an explicit confirmation', () => {
+  const book = input('BOOK', 'OPEN_GYM', 'gym');
+  const saved = change(fixture(), 'a', book).payload;
+  const cancel = input('CANCEL', 'OPEN_GYM', 'gym', book.operationId);
+  const before = structuredClone(saved);
+  assert.throws(() => change(saved, 'a', { ...cancel, confirmCancellation: undefined }), /לאשר במפורש/);
+  assert.deepEqual(saved, before);
+  const result = change(saved, 'a', cancel);
+  assert.equal(result.receipt.confirmation, 'USER_CONFIRMED');
 });
 
 test('Open Gym limit, overlaps and cancellation refund are server-authoritative', () => {

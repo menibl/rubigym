@@ -13,13 +13,23 @@ const compiled = ts.transpileModule(source.slice(start, end) + '\nreturn submitC
 }).outputText;
 const make = (save: Function, storage: Map<string, string> = new Map()) => {
   const messages: { text: string; type?: string }[] = [];
-  const callback = new Function('calendarBookingInFlight', 'operationIds', 'sessionStorage', 'activeUser', 'onChangeBooking', 'showFeedback', compiled)(
+  const confirmations: unknown[] = [];
+  const callback = new Function('calendarBookingInFlight', 'operationIds', 'sessionStorage', 'activeUser', 'onChangeBooking', 'showFeedback', 'recordBookingAttempt', 'window', 'setCalendarCancellation', compiled)(
     { current: false }, { current: {} }, { getItem: (k: string) => storage.get(k), setItem: (k: string, v: string) => storage.set(k, v), removeItem: (k: string) => storage.delete(k) },
-    { id: 'fixture-trainee' }, save, (text: string, type?: string) => messages.push({ text, type })
+    { id: 'fixture-trainee' }, save, (text: string, type?: string) => messages.push({ text, type }), () => {}, { dispatchEvent: () => {} }, (choice: unknown) => confirmations.push(choice)
   );
-  return { callback, storage, messages };
+  return { callback, storage, messages, confirmations };
 };
 const item = { id: 'fixture-gym', date: '2099-01-01' };
+
+test('cancellation first opens a distinct confirmation and does not write until explicitly confirmed', async () => {
+  const requests: { confirmCancellation?: boolean }[] = [];
+  const ui = make(async (request: { confirmCancellation?: boolean }) => { requests.push(request); return { id: 'cancelled', status: 'CANCELLED' }; });
+  await ui.callback(item, 'OPEN_GYM', 'CANCEL');
+  assert.equal(requests.length, 0); assert.equal(ui.storage.size, 0); assert.equal(ui.confirmations.length, 1);
+  await ui.callback(item, 'OPEN_GYM', 'CANCEL', true);
+  assert.equal(requests.length, 1); assert.equal(requests[0].confirmCancellation, true);
+});
 
 test('no success while request is in flight; only server receipt triggers success', async () => {
   let release!: Function; let calls = 0;

@@ -333,18 +333,17 @@ export default function App() {
   };
 
   const changeBooking = async (input: CalendarBookingInput) => {
-    if (calendarBookingBusyRef.current || savingClubStateRef.current) throw new Error('השמירה עדיין מתבצעת. יש להמתין ולנסות שוב.');
-    // Flush unrelated edits first. Do not let a general autosave race the
-    // authoritative booking response or overwrite a coupled card debit.
-    if (localEditsPendingRef.current && localClubStateRef.current) pendingClubStateRef.current = localClubStateRef.current;
-    await flushPendingClubState();
-    if (localEditsPendingRef.current || programSaveBlockedRef.current) throw new Error('יש שינוי שטרם נשמר. יש להשלים שמירה לפני ההרשמה.');
+    if (calendarBookingBusyRef.current) throw new Error('הרשמה אחרת עדיין נשמרת. יש להמתין לאישור.');
+    // Start the DB action immediately, independently of profile/program autosave.
+    // Reconcile the receipt after any already in-flight generic save finishes.
     calendarBookingBusyRef.current = true;
     const base = lastSyncedClubStateRef.current;
     const version = localEditVersionRef.current;
     try {
-      const result = await saveCalendarBooking(input);
-      const edited = version !== localEditVersionRef.current;
+      const [result] = await Promise.all([saveCalendarBooking(input), (async () => {
+        while (savingClubStateRef.current) await new Promise(resolve => setTimeout(resolve, 25));
+      })()]);
+      const edited = version !== localEditVersionRef.current || localEditsPendingRef.current;
       const merged = edited ? preserveCalendarBookings(result.state.payload,
         rebaseClubStateAfterConflict(base, localClubStateRef.current || base, result.state.payload)) : result.state.payload;
       pendingClubStateRef.current = null;
