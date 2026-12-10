@@ -1,5 +1,5 @@
 import { handleWorkoutAi, resolveOpenAiApiKey } from './workout-ai.js';
-import { CALENDAR_VIEWER, viewerRouteAllowed } from './calendar-viewer.js';
+import { CALENDAR_VIEWER, viewerRouteAllowed, calendarViewerPayload } from './calendar-viewer.js';
 import {changedAccountUsers} from './account-identity-sync.js';
 import {withRequestTiming,measureRequestStage} from './request-timing.js';
 import { dispatchStateChangePushes, isPushConfigured, sendPushToUsers, validatePushSubscription } from './push.js';
@@ -29,6 +29,7 @@ import { prepareFamilyPayerTransfer } from '../shared/family-payer-transfer.js';
 import { transferFingerprint, inspectFamilyPayerTransfer } from './family-payer-transfer.js';
 import { changePersonalBooking } from '../shared/personal-booking.js';
 import { changeCalendarBooking, preserveCalendarBookings } from '../shared/calendar-booking.js';
+import { bookingHistoryFromPayload, publicBookingEvent, bookingMutationTargets } from '../shared/booking-ledger.js';
 import { repeatedMonthlyPayments, repeatedPaymentMessage } from '../shared/monthly-payment-warning.js';
 import { invalidYouthPurchase } from '../shared/youth-plan.js';
 import { assertWorkoutProgramWrite, workoutProgramCollections } from '../shared/workout-program-sync.js';
@@ -2657,7 +2658,8 @@ const handleApi = async (request, env, url) => {
         } catch (error) { return json({ message: error.message }, 400, headers); }
         const arrivalResult = String(body.code).startsWith(COACH_EXCEPTION_PREFIX) ? coachArrivalResult : clubArrivalResult;
         if (payload === state.payload) return json(scan ? { choices: scan.choices, error: scan.error } : arrivalResult(payload, identity.account.user_id, body, true), 200, headers);
-        const saved = await env.STATE_STORE.putClubState(identity.session.club_id, payload, state.revision);
+        const saved = await env.STATE_STORE.putClubState(identity.session.club_id, payload, state.revision,
+          { bookingMutation: { actorId: identity.account.user_id, action: 'ARRIVAL', targets: bookingMutationTargets(state.payload, payload) } });
         if (saved.conflict) continue;
         if (env.STATE_STORE.updateAccountIdentity) {
           for (const user of payload.users) {
@@ -2686,10 +2688,51 @@ const handleApi = async (request, env, url) => {
       }
       return json({ message: 'התוכנית עודכנה במקביל. יש לרענן ולנסות שוב.' }, 409, headers);
     }
+    if (url.pathname === '/api/bookings/calendar-view' && request.method === 'GET') {
+      const identity = await getIdentity({ allowViewer: true });
+      if (!identity) return json({ message: 'יש להתחבר מחדש.' }, 401, headers);
+      if (!['MANAGER','COACH',CALENDAR_VIEWER].includes(identity.account.role)) return json({ message: 'אין הרשאה לצפות ביומן הצוות.' }, 403, headers);
+      const state = env.STATE_STORE.getCalendarSnapshot
+        ? await env.STATE_STORE.getCalendarSnapshot(identity.session.club_id, url.searchParams.get('sinceRevision')) : await loadClubState(identity.session.club_id);
+      if (!state) return json({ message: 'היומן אינו זמין.' }, 503, headers);
+      const cache = { ...headers, 'Cache-Control': 'private, no-store' };
+      if (String(state.revision) === url.searchParams.get('sinceRevision')) return json({ unchanged: true, revision: Number(state.revision), serverTime: new Date().toISOString() }, 200, cache);
+      const view = calendarViewerPayload(state.payload, identity.account.user_id);
+      return json({ revision: Number(state.revision), sessions: view.sessions, openGymSessions: view.openGymSessions, users: view.users, serverTime: new Date().toISOString() }, 200, cache);
+    }
+    if (url.pathname === '/api/bookings/history' && request.method === 'GET') {
+      const identity = await getIdentity();
+      if (!identity) return json({ message: 'יש להתחבר מחדש.' }, 401, headers);
+      const actorId = url.searchParams.get('userId') || identity.account.user_id;
+      if (actorId !== identity.account.user_id && !['MANAGER','COACH'].includes(identity.account.role)) return json({ message: 'אין הרשאה להיסטוריה זו.' }, 403, headers);
+      const date = url.searchParams.get('date');
+      const beforeAt = url.searchParams.get('beforeAt'), beforeId = url.searchParams.get('beforeId');
+      if ((date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) || Boolean(beforeAt) !== Boolean(beforeId) || (beforeAt && !Number.isFinite(Date.parse(beforeAt))) || (beforeId && !/^[a-f0-9]{64}$/.test(beforeId))) return json({ message: 'מסנן היסטוריה אינו תקין.' }, 400, headers);
+      const history = env.STATE_STORE.getBookingHistory ? await env.STATE_STORE.getBookingHistory(identity.session.club_id, actorId, { date, beforeAt, beforeId }) : { events: [], next: null };
+      if (!beforeAt) {
+        const state = await env.STATE_STORE.getCalendarSnapshot?.(identity.session.club_id) || await loadClubState(identity.session.club_id);
+        // The full state carries legacy operation timestamps, unlike the staff
+        // privacy projection. Read only on initial history load, never polling.
+        const legacyState = state?.payload?.sessions?.some(s => s.bookingOperations) ? state : await loadClubState(identity.session.club_id);
+        const archived = new Set(history.archived || []);
+        const legacy = bookingHistoryFromPayload(legacyState?.payload || {}, actorId).filter(event => (!date || event.date === date) && !archived.has(`${event.kind}:${event.sessionId}`));
+        const key = event => [event.kind,event.sessionId,event.action,event.at || '',event.status].join('|');
+        const known = new Set(history.events.map(key));
+        history.events.push(...legacy.filter(event => !known.has(key(event))));
+      }
+      return json({ events: history.events.map(publicBookingEvent), next: history.next }, 200, { ...headers, 'Cache-Control': 'private, no-store' });
+    }
     if (url.pathname === '/api/bookings/calendar' && request.method === 'POST') {
       const identity = await getIdentity();
       if (!identity) return json({ message: 'יש להתחבר מחדש.' }, 401, headers);
       const body = await request.json();
+      if (env.STATE_STORE.changeCalendarBooking) {
+        const result = await env.STATE_STORE.changeCalendarBooking(identity.session.club_id, identity.account.user_id, body);
+        if (result.previous) await notifyStateChange(result.previous, result.state.payload, identity.session.club_id);
+        const scoped = { revision: result.state.revision, payload: payloadForUser(result.state.payload, identity.account.user_id, identity.account.role) };
+        return json(result.rejected ? { message: result.message, state: scoped } : { receipt: result.receipt, state: scoped }, result.rejected ? 422 : 200,
+          { ...headers, 'Cache-Control': 'private, no-store' });
+      }
       for (let attempt = 0; attempt < 8; attempt++) {
         const state = await loadClubState(identity.session.club_id);
         if (!state) return json({ message: 'נתוני המועדון אינם זמינים.' }, 503, headers);
@@ -2724,7 +2767,8 @@ const handleApi = async (request, env, url) => {
         try { payload = changePersonalBooking(state.payload, identity.account.user_id, body); }
         catch (error) { return json({ message: error.message }, 400, headers); }
         if (payload === state.payload) return json({ ok: true }, 200, headers);
-        const saved = await env.STATE_STORE.putClubState(identity.session.club_id, payload, state.revision);
+        const saved = await env.STATE_STORE.putClubState(identity.session.club_id, payload, state.revision,
+          { bookingMutation: { actorId: identity.account.user_id, action: body.action, targets: [{ kind: 'SESSION', id: body.sessionId }] } });
         if (saved.conflict) continue;
         if (env.STATE_STORE.updateAccountIdentity) {
           for (const user of payload.users) {
@@ -2902,7 +2946,8 @@ const handleApi = async (request, env, url) => {
       const generatedMessages = (merged.messages || []).filter(message => !existingMessageIds.has(message.id));
       const atomicIdentities=env.STATE_STORE.supportsAtomicAccountIdentitySync===true;
       const result = await env.STATE_STORE.putClubState(identity.session.club_id, merged, current.revision,
-        {syncAccountIdentities:atomicIdentities});
+        {syncAccountIdentities:atomicIdentities,
+          calendarBookingBaseline: ['MANAGER','COACH'].includes(identity.account.role) ? body.calendarBookingBaseline : undefined});
       if (!result.conflict) {
         // SQL stores synchronize only the delta under the same state row lock.
         // Retain delta-only compatibility with older/test store adapters.

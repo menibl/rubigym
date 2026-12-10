@@ -1,5 +1,6 @@
 import { OpenGymSession, TrainingSession, User, UserRole } from '../types';
 import { WeeklyCalendar } from './WeeklyCalendar';
+import { TrainingCategoryBoard } from './TrainingCategoryBoard';
 
 export function CalendarViewer({ user, users, sessions, openGymSessions, onLogout }: {
   user: User; users: User[]; sessions: TrainingSession[]; openGymSessions: OpenGymSession[];
@@ -11,9 +12,9 @@ export function CalendarViewer({ user, users, sessions, openGymSessions, onLogou
         <div><h1 className="text-xl font-black text-amber-300">יומן אימונים ונרשמים</h1><p className="text-sm">{user.name} · צפייה בלבד</p></div>
         <button type="button" onClick={onLogout} className="min-h-11 rounded-xl border border-zinc-600 px-4">יציאה</button>
       </header>
-      <p className="text-sm text-zinc-400">כל השבוע, כולל Open Gym ושמות הנרשמים. היומן מתעדכן אוטומטית. חשבון המתאמן שלך נשאר נפרד.</p>
-      <WeeklyCalendar role={UserRole.CALENDAR_VIEWER} activeUser={user} users={users}
-        sessions={sessions} openGymSessions={openGymSessions} />
+      <TrainingCategoryBoard user={user} users={users} sessions={sessions} openGymSessions={openGymSessions} />
+      <details className="rounded-xl border border-zinc-700 p-3"><summary className="cursor-pointer font-bold">לוח שבועי נוסף</summary><WeeklyCalendar role={UserRole.CALENDAR_VIEWER} activeUser={user} users={users}
+        sessions={sessions} openGymSessions={openGymSessions} /></details>
     </div>
   </main>;
 }

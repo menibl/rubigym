@@ -37,7 +37,8 @@ const props = { activeUser: { id: 'regular-coach', role: 'COACH', name: 'Fixture
   onUpdateSessions: () => writes++, onUpdateWorkoutPlans: () => writes++, onUpdateGroupWorkoutPrograms: () => writes++, onOpenProgram: () => writes++ };
 const snapshot = JSON.stringify(props);
 const week = module.exports.render(props);
-for (const text of ['יומן אימונים שבועי', 'כל השבוע', 'Open Gym', 'Fixture Group', 'Fixture Name 4', '5 נרשמים מהיומן']) assert.ok(week.includes(text), text);
+for (const text of ['אימונים אישיים', 'אימונים קבוצתיים', 'Open Gym', 'לוח שבועי נוסף', 'יומן אימונים שבועי', 'כל השבוע', 'Fixture Group', 'Fixture Name 4']) assert.ok(week.includes(text), text);
+assert.ok(!week.includes('5 נרשמים מהיומן'), 'rich program controls stay collapsed until a category is selected');
 for (const slot of gym) assert.ok(week.includes(slot.timeSlot), 'regular COACH receives every day of Open Gym, even for other coaches/off-hours');
 const day = module.exports.render({ ...props, initialScheduleView: 'DAY' });
 assert.ok(day.includes('Open Gym')); assert.ok(day.includes(gym[today.getDay()].timeSlot));
@@ -49,4 +50,4 @@ const dashboard = readFileSync('src/components/CoachDashboard.tsx', 'utf8');
 const calls = [...dashboard.matchAll(/<CoachTrainingMode\b[\s\S]*?\/>/g)];
 assert.equal(calls.length, 2);
 for (const [call] of calls) assert.ok(call.includes('openGymSessions={openGymSessions}'));
-console.log('PASS: regular-coach entry wiring, weekly + daily Open Gym, seven-day names, 5-vs-4 roster, no data/permission mutations or network.');
+console.log('PASS: regular-coach entry wiring, three collapsed categories plus optional weekly Open Gym/names, no data/permission mutations or network.');

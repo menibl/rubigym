@@ -7,7 +7,7 @@ export const accountLoginContacts = user => ({
 });
 
 export const viewerRouteAllowed = (path, method) =>
-  (method === 'GET' && ['/api/bootstrap', '/api/auth/session', '/api/state'].includes(path))
+  (method === 'GET' && ['/api/bootstrap', '/api/auth/session', '/api/state', '/api/bookings/calendar-view'].includes(path))
   || (method === 'POST' && path === '/api/auth/logout');
 
 // Deliberate allowlists: future financial/medical fields must not leak to viewers.

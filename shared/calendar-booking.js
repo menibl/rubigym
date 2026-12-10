@@ -101,6 +101,7 @@ export function changeCalendarBooking(payload, actorId, input, now = Date.now())
     return { payload, receipt: { ...receipt, status: (item.registeredUsers || []).includes(actorId) ? 'REGISTERED'
       : (item.waitlistUsers || []).includes(actorId) ? 'WAITLISTED' : 'CANCELLED' } };
   }
+  if (input.action === 'CANCEL' && input.confirmCancellation !== true) fail('יש לאשר במפורש את ביטול ההרשמה בחלון האישור. אם אינו מופיע, יש לרענן את האפליקציה.');
   let registered = [...new Set(item.registeredUsers || [])];
   let waiting = [...new Set(item.waitlistUsers || [])].filter(id => !registered.includes(id));
   const previous = receipts.filter(op => op.actorId === actorId).at(-1);
@@ -150,7 +151,8 @@ export function changeCalendarBooking(payload, actorId, input, now = Date.now())
     }
     status = late ? 'CANCELLED_LATE' : 'CANCELLED';
   }
-  const nextReceipt = { id: input.operationId, actorId, action: input.action, status, at: new Date(now).toISOString() };
+  const nextReceipt = { id: input.operationId, actorId, action: input.action, status, at: new Date(now).toISOString(),
+    ...(input.action === 'CANCEL' ? { confirmation: 'USER_CONFIRMED' } : {}) };
   const updated = { ...item, registeredUsers: registered, waitlistUsers: waiting, bookingDebits: debits,
     bookingOperations: [...receipts, ...(promotedReceipt ? [promotedReceipt] : []), nextReceipt] };
   if (points !== payload.blackPoints && points.filter(p => p.traineeId === actorId && p.status === 'ACTIVE').length >= Number(payload.settings?.maxBlackPointsBeforePriorityDrop || 3)) {

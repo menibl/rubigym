@@ -5,6 +5,7 @@
 
 import React, { useState } from 'react';
 import { RegistrationNames } from './RegistrationNames';
+import { useLiveCalendar, calendarForDisplay } from '../data/liveCalendar';
 import { resolveCalendarSelection, type CalendarSelection } from '../utils/calendarSelection';
 import {
   User,
@@ -92,9 +93,9 @@ const HOURS = [
 export const WeeklyCalendar: React.FC<WeeklyCalendarProps> = ({
   role,
   activeUser,
-  sessions,
-  openGymSessions = [],
-  users = [],
+  sessions: initialSessions,
+  openGymSessions: initialOpenGym = [],
+  users: initialUsers = [],
   initialDate,
   onWeekChange,
   onBookSession,
@@ -111,6 +112,8 @@ export const WeeklyCalendar: React.FC<WeeklyCalendarProps> = ({
   checkBookingEligibility,
   onOpenCreateSessionModal
 }) => {
+  const live = useLiveCalendar(activeUser.id, role !== UserRole.TRAINEE);
+  const { sessions, openGymSessions, users } = calendarForDisplay(initialSessions, initialOpenGym, initialUsers, live.feed);
   // Calendar Start Date State (Start of current week - Sunday)
   const [currentWeekStart, setCurrentWeekStart] = useState<Date>(() => {
     const requested = initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate) ? new Date(`${initialDate}T12:00:00`) : new Date();
@@ -1001,31 +1004,31 @@ export const WeeklyCalendar: React.FC<WeeklyCalendarProps> = ({
                           <>
                             <button
                               onClick={() => {
-                                if (confirm('האם אתה בטוח שברצונך למחוק אימון בודד זה מהיומן?')) {
+                                if (confirm('לבטל אימון זה? תיעוד ההרשמות יישמר.')) {
                                   onDeleteSession(selectedItem.session!.id, false);
                                   setSelectedItem(null);
                                 }
                               }}
                               className="bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100 font-bold px-3 py-2 rounded-xl text-xs transition flex items-center gap-1 cursor-pointer"
-                              title="מחק רק את המופע הבודד הזה"
+                              title="בטל רק את המופע הבודד; התיעוד נשמר"
                             >
                               <Trash2 className="w-4 h-4" />
-                              <span>מחק אימון בודד</span>
+                              <span>בטל אימון בודד</span>
                             </button>
 
                             {(selectedItem.session?.seriesId || (selectedItem.session?.recurringType && selectedItem.session.recurringType !== 'NONE')) && (
                               <button
                                 onClick={() => {
-                                  if (confirm('האם אתה בטוח שברצונך למחוק את כל האימונים בסדרה המחזורית הזו?')) {
+                                  if (confirm('לבטל את הסדרה המחזורית? תיעוד ההרשמות יישמר.')) {
                                     onDeleteSession(selectedItem.session!.id, true);
                                     setSelectedItem(null);
                                   }
                                 }}
                                 className="bg-rose-600 hover:bg-rose-700 text-white font-bold px-3 py-2 rounded-xl text-xs transition flex items-center gap-1 cursor-pointer shadow-xs"
-                                title="מחק את כל המופעים של האימון בסדרה המחזורית"
+                                title="בטל את הסדרה; התיעוד נשמר"
                               >
                                 <Trash2 className="w-4 h-4" />
-                                <span>מחק את כל הסדרה המחזורית 🔁</span>
+                                <span>בטל את הסדרה המחזורית 🔁</span>
                               </button>
                             )}
                           </>
@@ -1154,7 +1157,7 @@ export const WeeklyCalendar: React.FC<WeeklyCalendarProps> = ({
                         <>
                           <button
                             onClick={() => {
-                              if (confirm('האם אתה בטוח שברצונך למחוק מופע Open Gym זה?')) {
+                              if (confirm('לבטל משבצת Open Gym זו? תיעוד ההרשמות יישמר.')) {
                                 onDeleteOpenGym(selectedItem.openGym!.id, false);
                                 setSelectedItem(null);
                               }
@@ -1162,12 +1165,12 @@ export const WeeklyCalendar: React.FC<WeeklyCalendarProps> = ({
                             className="bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100 font-bold px-3 py-2 rounded-xl text-xs transition flex items-center gap-1 cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4" />
-                            <span>מחק Open Gym בודד</span>
+                            <span>בטל משבצת Open Gym</span>
                           </button>
                           {(selectedItem.openGym?.seriesId || (selectedItem.openGym?.recurringType && selectedItem.openGym.recurringType !== 'NONE')) && (
                             <button
                               onClick={() => {
-                                if (confirm('האם אתה בטוח שברצונך למחוק את כל סדרת ה-Open Gym הזו?')) {
+                                if (confirm('לבטל את סדרת Open Gym? תיעוד ההרשמות יישמר.')) {
                                   onDeleteOpenGym(selectedItem.openGym!.id, true);
                                   setSelectedItem(null);
                                 }
@@ -1175,7 +1178,7 @@ export const WeeklyCalendar: React.FC<WeeklyCalendarProps> = ({
                               className="bg-rose-600 hover:bg-rose-700 text-white font-bold px-3 py-2 rounded-xl text-xs transition flex items-center gap-1 cursor-pointer shadow-xs"
                             >
                               <Trash2 className="w-4 h-4" />
-                              <span>מחק את כל הסדרה 🔁</span>
+                              <span>בטל את כל הסדרה 🔁</span>
                             </button>
                           )}
                         </>
