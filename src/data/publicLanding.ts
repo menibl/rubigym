@@ -1,5 +1,6 @@
 import { MembershipPlanConfig } from '../types';
 import { isPagesDemoMode } from './appMode';
+import { BALY_APP_ORIGIN, isBalyLandingLocation } from './publicSiteRouting';
 
 export type PublicLandingConfig = {
   surface: 'app' | 'landing';
@@ -20,10 +21,10 @@ const apiBase = () => (import.meta.env.VITE_API_URL || import.meta.env.VITE_AI_A
 const localConfig = (): PublicLandingConfig => {
   const url = new URL(window.location.href);
   const explicitSurface = url.searchParams.get('surface');
-  const surface = explicitSurface === 'landing' || (explicitSurface !== 'app' && /\/landing\/?$/.test(url.pathname))
+  const surface = isBalyLandingLocation(url.href) || explicitSurface === 'landing' || (explicitSurface !== 'app' && /\/landing\/?$/.test(url.pathname))
     ? 'landing'
     : 'app';
-  const appUrl = new URL(import.meta.env.BASE_URL, window.location.origin);
+  const appUrl = new URL(import.meta.env.BASE_URL, isBalyLandingLocation(url.href) ? BALY_APP_ORIGIN : window.location.origin);
   appUrl.searchParams.set('surface', 'app');
   return {
     surface,

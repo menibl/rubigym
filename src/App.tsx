@@ -70,6 +70,7 @@ import { isPagesDemoMode } from './data/appMode';
 import { saveCalendarBooking, type CalendarBookingInput } from './data/clubServer';
 import { preserveCalendarBookings } from '../shared/calendar-booking.js';
 import { PublicLandingConfig } from './data/publicLanding';
+import { canonicalAppEntry } from './data/publicSiteRouting';
 import { syncClubDisplaySchedule } from './data/clubDisplayRemote';
 import { personalPlanToDisplayProgram } from './data/workoutAssignment';
 import { rebaseClubStateAfterConflict } from './data/clubStateMerge.js';
@@ -371,6 +372,10 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
+    // Navigate before any authentication or payment request. Preserve existing
+    // return parameters; do not replay mutations or touch pending-payment storage.
+    const canonical = !isPagesDemoMode() && canonicalAppEntry(window.location.href);
+    if (canonical) { window.location.replace(canonical); return; }
     getAppBootstrap()
       .then(async ({config,user,state}) => {
         if (cancelled) return;
