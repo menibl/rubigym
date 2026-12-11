@@ -133,6 +133,7 @@ jobs:
 
       - name: Test unfinished checkout recovery and production fences with fake providers only
         run: |
+          pnpm exec tsx --test src/data/checkoutReturnChecks.test.ts
           node scripts/test-chat-original-runtime.mjs 55439 --isolated-postgres --strict-provider
           node scripts/test-chat-original-runtime.mjs 55439 --isolated-postgres --strict-provider --individual
           node scripts/test-chat-original-runtime.mjs 55439 --isolated-postgres --strict-provider --production-client
