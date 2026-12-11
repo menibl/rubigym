@@ -3,7 +3,7 @@ import type { TrainingSession, OpenGymSession, User } from '../types';
 import { useLiveCalendar, calendarForDisplay } from '../data/liveCalendar';
 import { categoryLabels, currentAndNext, trainingCategorySlots, type TrainingCategory, type BoardSlot } from '../data/trainingCategoryBoard';
 import { clubDate } from '../../shared/membership-calendar.js';
-import { RegistrationNames } from './RegistrationNames';
+import { RegistrationRosterPanel } from './RegistrationRosterPanel';
 import { BookingHistoryPanel } from './BookingHistoryPanel';
 
 export function TrainingCategoryBoard({ user, users, sessions, openGymSessions, renderSession }: {
@@ -50,8 +50,7 @@ export function TrainingCategoryBoard({ user, users, sessions, openGymSessions, 
             <span><strong dir="ltr" className="text-amber-300">{slot.time}</strong> · {slot.title}</span><span className="text-xs">{slot.cancelled ? 'האימון בוטל — תיעוד נשמר' : `${slot.registeredUsers.length} נרשמים${slot.waitlistUsers.length ? ` · ${slot.waitlistUsers.length} בהמתנה` : ''}`}{!populated && !slot.cancelled ? ' · שעה פנויה, מכווצת' : ''} {open ? '−' : '+'}</span>
           </button>
           {open && <div id={`slot-${slot.key}`} className="space-y-3 border-t border-zinc-700 p-3">
-            <div className="rounded-xl bg-zinc-100 p-3 text-zinc-900"><strong className="text-sm">נרשמים מהשרת</strong><RegistrationNames ids={slot.registeredUsers} users={view.users} />
-              {slot.waitlistUsers.length > 0 && <div className="mt-2"><strong className="text-sm">רשימת המתנה</strong><RegistrationNames ids={slot.waitlistUsers} users={view.users} /></div>}</div>
+            <RegistrationRosterPanel registeredIds={slot.registeredUsers} waitlistIds={slot.waitlistUsers} users={view.users} />
             {slot.session && !slot.cancelled && renderSession?.(slot.session, view.users)}
           </div>}
         </article>;

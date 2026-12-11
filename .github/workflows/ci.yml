@@ -114,13 +114,14 @@ jobs:
 
       - name: Test safe connection recovery, version prompts and no mutation replay
         run: |
-          pnpm exec tsx --test src/data/publicSiteRouting.test.ts
+          pnpm exec tsx --test src/data/publicSiteRouting.test.ts src/data/homeCheckoutReturn.test.ts
           pnpm exec tsx --test src/data/connectionRecovery.test.ts src/components/ConnectionRecoveryNotice.test.tsx
           node scripts/test-chat-original-runtime.mjs 55439 --isolated-postgres --strict-provider --production-client --production-chat --recovery-network --production-csp
           node scripts/test-chat-original-runtime.mjs 55439 --isolated-postgres --strict-provider --production-client --production-chat --recovery-network --production-csp --individual
 
       - name: Test isolated demo staff credentials and trainee account isolation
         run: |
+          pnpm exec tsx --test src/components/RegistrationRosterPanel.test.tsx
           node scripts/test-demo-staff-auth.mjs
           pnpm exec tsx scripts/test-calendar-viewer.tsx
           node scripts/test-coach-open-gym.mjs
