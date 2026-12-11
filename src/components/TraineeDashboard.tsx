@@ -2121,7 +2121,8 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
 
         {/* MEMBERSHIP MANAGEMENT & RIVHIT CHECKOUT */}
         {activeTab === 'membership' && (
-          <StagingMembershipSurface selected={Boolean(selectedMembershipPurchase)} choice={chatChoice} onChoice={choice=>{setFamilyEditing(false);setChatChoice(choice);}} onClose={()=>onHome ? onHome():setActiveTab('home')} family={familyUsers.length>1}>
+          <StagingMembershipSurface selected={Boolean(selectedMembershipPurchase)} choice={chatChoice} onChoice={choice=>{setFamilyEditing(false);setChatChoice(choice);}} onClose={()=>onHome ? onHome():setActiveTab('home')} family={familyUsers.length>1}
+            priority={!STAGING_CONVERSATION_ENABLED && <PendingCheckoutRecovery key={`${activeUser.id}-${checkoutReturn}`} userId={activeUser.id} />}>
             <RecurringMembershipNotice user={activeUser} plans={membershipPlanConfigs} />
             <RecurringCardUpdate key={activeUser.id} userId={activeUser.id} />
             {stagingLogicEnabled() && familyUsers.length>1 && ['overview','family'].includes(chatChoice) && !selectedMembershipPurchase && <StagingFamilyAccount members={familyUsers} payments={payments} plans={membershipPlanConfigs} canManage={Boolean(activeUser.isFamilyPayer)} busy={paymentStarting}
@@ -2132,7 +2133,6 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
               discountCodes={discountCodes} discountInput={discountInput} onDiscountInput={setDiscountInput} appliedDiscount={appliedDiscount} onDiscount={setAppliedDiscount}
               onMessage={(message,isError)=>showFeedback(message,isError ? 'error':'success')}/>}
             {stagingLogicEnabled() && familyUsers.length===1 && chatChoice==='overview' && !selectedMembershipPurchase && <article className="rounded-xl border border-zinc-700 p-4"><strong>{activeUser.name}</strong><HomeMembershipSummary user={activeUser} payments={payments} plans={membershipPlanConfigs}/></article>}
-            {!STAGING_CONVERSATION_ENABLED && <PendingCheckoutRecovery key={`${activeUser.id}-${checkoutReturn}`} userId={activeUser.id} />}
             {activeUser.registrationPaymentPending && <p role="alert" className="rounded-xl border border-amber-400/40 bg-zinc-900 p-4 text-amber-200">החשבון שלך נרשם בהצלחה, אך התשלום עדיין לא הושלם. יש לבחור מסלול ולהשלים תשלום כדי להירשם לאימונים.</p>}
             {(!stagingLogicEnabled() || familyUsers.length===1 && !selectedMembershipPurchase && chatChoice==='overview') && <section className="rounded-2xl bg-slate-950 text-white p-5 sm:p-7 border border-amber-500/25">
               <button className="text-xs text-amber-300 mb-4" onClick={() => { setSelectedMembershipPurchase(null); setActiveTab('profile'); }}>
