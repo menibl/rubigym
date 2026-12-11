@@ -3,6 +3,7 @@ import { isPagesDemoMode } from '../data/appMode';
 import { onPaymentPageReturn } from '../data/paymentPageReturn';
 import { continueFamilySplitPayment, listRecoverableCheckouts, checkSavedCheckout, restartUndispatchedCheckout, resumeSavedCheckout, type RecoverableCheckout, type CheckoutPreflight } from '../data/rivhitPayments';
 import { checkCheckoutReturns } from '../data/checkoutReturnChecks';
+import { PendingCheckoutRecoveryCard } from './PendingCheckoutRecoveryCard';
 
 export function PendingCheckoutRecovery({ userId }: { userId: string }) {
   const [items, setItems] = useState<RecoverableCheckout[]>([]);
@@ -67,18 +68,7 @@ export function PendingCheckoutRecovery({ userId }: { userId: string }) {
       if (!controller.signal.aborted) { actionController.current = null; setBusy(false); setRefresh(value => value + 1); }
     }
   };
-  return <section className="space-y-3 rounded-2xl border border-amber-400/50 bg-slate-950 p-4 text-slate-100" dir="rtl" aria-label="המשך תשלום שלא הושלם">
-    <h3 className="text-lg font-black text-amber-200">המשך תשלום שלא הושלם</h3>
-    <p className="text-sm leading-6">יצאת מדף התשלום? אפשר להמשיך את הבקשה שנשמרה בחשבון, גם ממכשיר אחר. פתיחת הדף אינה אישור תשלום. לא ניצור הוראת קבע נוספת במקום בקשה שעדיין נבדקת.</p>
-    <p className="text-sm text-slate-300">בחזרה למסך התשלום נבדוק אוטומטית מול רווחית. אין צורך בסנכרון ידני של המאמן. המעבר לדף הסליקה יתבצע רק בלחיצה שלך.</p>
-    {items.map(item => <div key={`${item.kind}-${item.id}`} className="space-y-2 rounded-xl border border-slate-600 p-3">
-      <strong className="block">{item.label}</strong>
-      {item.amount !== undefined && <p>סכום הבקשה המקורית: ₪{item.amount} לחודש</p>}
-      <p role="status" className="text-sm text-amber-100">{checks[item.id]?.message || ({ CHECKING: 'בודקים אוטומטית את הבקשה מול רווחית…', READY: 'אפשר להמשיך בדף המקורי. טרם אושר תשלום.', COMPLETED: 'הבקשה כבר אושרה וסונכרנה. לא נדרש תשלום נוסף לבקשה זו.', NOT_SENT: 'הבחירה נשמרה; טרם נשלחה בקשת תשלום.', SAVED: 'דף התשלום הקיים נשמר. אין בכך אישור שהתשלום הושלם.', REVIEW_REQUIRED: 'הבדיקה טרם הושלמה. הבקשה נשמרה; אפשר לנסות שוב ללא פתיחת חיוב נוסף.' }[checks[item.id]?.phase || 'CHECKING'])}</p>
-      {checks[item.id]?.phase !== 'COMPLETED' && <button type="button" disabled={busy} className="min-h-11 rounded-xl bg-amber-300 px-4 py-2 font-bold text-slate-950 disabled:opacity-50" onClick={() => void act(item)}>{busy ? 'בודקים…' : checks[item.id]?.phase === 'READY' ? 'המשך לדף התשלום הקיים' : 'המשך התשלום הקיים / בדיקת אישור'}</button>}
-      {item.canRestart && checks[item.id]?.phase !== 'COMPLETED' && <button type="button" disabled={busy} className="mr-2 min-h-11 rounded-xl border border-slate-400 px-4 py-2 disabled:opacity-50" onClick={() => void act(item, true)}>שחרור בקשה שלא נשלחה ובחירה מחדש</button>}
-    </div>)}
-    {message && <p role="status" className="text-sm leading-6 text-amber-100">{message}</p>}
-    <button type="button" disabled={busy} className="min-h-11 underline underline-offset-4 disabled:opacity-50" onClick={() => { setMessage(''); setRefresh(value => value + 1); }}>רענון בדיקת בקשות</button>
-  </section>;
+  return <PendingCheckoutRecoveryCard items={items} checks={checks} busy={busy} message={message}
+    onContinue={item => void act(item)} onRestart={item => void act(item, true)}
+    onRefresh={() => { setMessage(''); setRefresh(value => value + 1); }} />;
 }

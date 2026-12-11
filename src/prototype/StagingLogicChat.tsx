@@ -27,9 +27,10 @@ export function StagingFamilySetup({enabled,children,onSubmit,className,flowKey}
   return enabled ? <StagingChatForm flowKey={flowKey} onSubmit={onSubmit}>{children}</StagingChatForm>:<div className={className}>{children}</div>;
 }
 
-export function StagingMembershipSurface({children,selected,choice,onChoice,onClose,family}:{children:ReactNode;selected:boolean;choice:string;onChoice:(choice:string)=>void;onClose:()=>void;family:boolean}){
-  if(!stagingLogicEnabled()) return <div className="space-y-6"><ChatInterfaceSwitch/>{children}</div>;
+export function StagingMembershipSurface({children,priority,selected,choice,onChoice,onClose,family}:{children:ReactNode;priority?:ReactNode;selected:boolean;choice:string;onChoice:(choice:string)=>void;onClose:()=>void;family:boolean}){
+  if(!stagingLogicEnabled()) return <div className="space-y-6">{priority}<ChatInterfaceSwitch/>{children}</div>;
   return <StagingLogicScreen title="המנוי והתשלומים שלי" onClose={onClose} backLabel="חזרה לדף הבית">
+    {priority}
     <h2 className="logic-question">מה תרצו לעדכן?</h2>
     {!selected && <nav className="logic-actions" aria-label="ניהול מנוי בצ׳אט">{[['overview','החשבון שלי'],['plans','עדכון או חידוש מסלול'],['extras','רכישת שירות נוסף'],...(family ? [['family','תשלום משפחתי']]:[]),['policy','ביטול או הקפאה']].map(([value,label])=><button key={value} type="button" aria-pressed={choice===value} onClick={()=>onChoice(value)}>{label}</button>)}</nav>}
     <div className="space-y-6">{children}</div>
