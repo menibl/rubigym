@@ -30,6 +30,18 @@ body {
   color: var(--app-text);
 }
 
+/* Staff rosters use one explicit dark surface/text pair. Global slate text
+   overrides must not turn names light while leaving a zinc panel white. */
+.staff-booking-roster {
+  background-color: var(--app-surface-2);
+  color: var(--app-text);
+  border: 1px solid var(--app-line);
+  border-radius: 1rem;
+  padding: 0.75rem;
+}
+.registration-names { color: var(--app-text); }
+.staff-booking-roster-title { color: var(--app-gold-strong); }
+
 /* Global Dark Mode Overrides for pristine consistency */
 .bg-white {
   background-color: var(--app-surface) !important;
