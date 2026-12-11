@@ -17,6 +17,7 @@ import {STAGING_CONVERSATION_ENABLED,assertOriginalTestUrl} from '../prototype/i
 import {assertDemoStaffReset, commitDemoStaffSave, findDemoLoginUser, prepareDemoStaffSave, withoutDemoCredentials} from './demoStaffAuth';
 import {calendarViewerPayload} from '../../server/calendar-viewer.js';
 import { bookingHistoryFromPayload } from '../../shared/booking-ledger.js';
+import { bootstrapApiBase, isBalyLandingLocation } from './publicSiteRouting';
 
 const DEMO_STATE_KEY = 'baly_pages_demo_state_v1';
 const DEMO_SESSION_KEY = 'baly_pages_demo_session_v1';
@@ -61,10 +62,10 @@ const currentDemoUser = () => {
 
 const apiBase = () => (import.meta.env.VITE_API_URL || import.meta.env.VITE_AI_API_URL || import.meta.env.VITE_PAYMENT_API_URL || '').replace(/\/$/, '');
 
-const request = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
+const request = async <T>(path: string, init: RequestInit = {}, base = apiBase()): Promise<T> => {
   if(STAGING_CONVERSATION_ENABLED) throw new Error('קריאות שרת אמיתיות חסומות בגרסת הצ׳אט הנבדקת.');
-  assertOriginalTestUrl(apiBase()+path);
-  const response = await fetch(`${apiBase()}${path}`, {
+  assertOriginalTestUrl(base+path);
+  const response = await fetch(`${base}${path}`, {
     ...init,
     credentials: 'include',
     headers: { 'Content-Type': 'application/json', ...(init.headers || {}) }
@@ -271,11 +272,11 @@ export async function getAppBootstrap(): Promise<{config:PublicLandingConfig;use
   if (!isPagesDemoMode()) {
     const preview = /\/landing\/?$/.test(window.location.pathname) ? '?surface=landing' : '';
     try {
-      const result = await request<{config:PublicLandingConfig;user?:User;state?:ClubStateEnvelope}>(`/api/bootstrap${preview}`);
+      const result = await request<{config:PublicLandingConfig;user?:User;state?:ClubStateEnvelope}>(`/api/bootstrap${preview}`, {}, bootstrapApiBase(apiBase(), window.location.href));
       if (result.config && ['app','landing'].includes(result.config.surface) && Array.isArray(result.config.plans)) return result;
       // Compatibility with an older backend during a rolling update/rollback.
     } catch (error) {
-      if (![404,405].includes((error as Error & {status?:number}).status || 0)) throw error;
+      if (!isBalyLandingLocation(window.location.href) && ![404,405].includes((error as Error & {status?:number}).status || 0)) throw error;
     }
   }
   const config = await getPublicLandingConfig();
