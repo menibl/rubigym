@@ -420,8 +420,8 @@ export const AuthGateway: React.FC<AuthGatewayProps> = ({ users, discountCodes, 
       return;
     }
     const age = calculateAge(registerBirthDate);
-    if (age < 16) {
-      setError('פתיחת חשבון עצמאי אפשרית מגיל 16. מתחת לגיל 16 יש להצטרף כבן משפחה באמצעות חשבון משפחתי.');
+    if (age < 12) {
+      setError('פתיחת חשבון עצמאי אפשרית מגיל 12. מתחת לגיל 12 יש להצטרף כבן משפחה באמצעות חשבון משפחתי.');
       return;
     }
 
