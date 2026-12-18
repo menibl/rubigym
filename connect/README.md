@@ -26,3 +26,9 @@ most one primary per member. For a family quote, call calculate_checkout with
 {"members":[{"memberId":"demo","ids":["PERSONAL_TRAINING","DUO_TRAINING"],"quantities":{"PERSONAL_TRAINING":2,"DUO_TRAINING":1}},{"memberId":"partner","ids":["OPEN_GYM","NUTRITION_COACHING"]}],"code":"DEMO10","separate":false}.
 Partner's Open Gym is a current-month paid fixture. Omit members not buying.
 Only demo profiles are available; no personal data is required.
+
+Calendar demo: one in-memory session per tab or MCP process. Purchases do not
+grant access. Use get_calendar, preview_booking then confirm_booking. For DUO
+pass the payer first. Use a booking's exact memberIds and slotId for MOVE
+(with targetId) or CANCEL. Only demo profiles; no database or live notifications.
+Reopening or refreshing clears all changes. No real coach synchronization.

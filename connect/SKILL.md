@@ -10,3 +10,10 @@ Use members instead of ids for family or session counts, passing memberId, ids
 and quantities keyed by PERSONAL_TRAINING or DUO_TRAINING (1–50, default 1).
 Omit nonparticipants. Use separate:true for per-line payments. Never ask for real
 names. Show only READY lines as payable. If steps is empty, do not prepare.
+
+For simulated bookings use get_calendar. Choose a listed slot and authorized
+demo profiles. Call preview_booking (BOOK, MOVE with targetId, or CANCEL).
+For DUO list payer first. Explain any waitlist, lost credit or penalty. Ask
+for explicit consent, then confirm_booking with the preview id and confirmed=true.
+Verify get_calendar. Never call a waitlist entry a confirmed seat or claim
+the actual club received anything.
