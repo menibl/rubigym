@@ -1,3 +1,4 @@
+import {bookingDemo, profiles, type Request} from './bookings';
 import { createInterface } from 'node:readline';
 import { createServer } from 'node:http';
 import { plans, people, type Basket, sandbox, summary } from './demo';
@@ -40,7 +41,15 @@ const address = server.address();
 if (!address || typeof address === 'string') throw Error('local only');
 const host = '127.0.0.1:' + address.port;
 const ids = { type: 'array', items: { type: 'string', enum: plans.map(p => p.id) }, uniqueItems:true, minItems:1 };
+const calendar = bookingDemo();
 const tools = [
+  ['get_calendar','Demo: slots, free counts, cards, family profiles, bookings, history and notices',{}],
+  ['preview_booking','Preview only. DUO payer first. MOVE requires targetId. Present message before asking confirmation.',{
+    action:{type:'string',enum:['BOOK','MOVE','CANCEL']},
+    memberIds:{type:'array',uniqueItems:true,minItems:1,maxItems:3,items:{type:'string',enum:profiles.map(p=>p.id)}},
+    slotId:{type:'string'},targetId:{type:'string'}
+  }],
+  ['confirm_booking','Confirm a preview only after explicit user approval',{id:{type:'string'},confirmed:{type:'boolean'}}],
   ['get_plans', 'List fictional catalog only', {}],
   ['calculate_checkout', 'Use ids alone for single purchases OR members for quantities or family. Optional DEMO10.', {
     ids, separate:{ type:'boolean' },
@@ -59,11 +68,14 @@ const tools = [
 ] as const;
 const definitions = tools.map(([name, description, properties]) => ({ name, description,
   inputSchema: { type: 'object', properties, additionalProperties: false,
-    required: name === 'calculate_checkout' ? [] : Object.keys(properties) } }));
+    required: name === 'calculate_checkout' ? [] : Object.keys(properties).filter(k=>k!=="targetId") } }));
 
 function call(name: string, args: Record<string, unknown>) {
   const tool = definitions.find(t => t.name === name);
   if (!tool || Object.keys(args).some(k => !Object.hasOwn(tool.inputSchema.properties, k))) throw Error('Invalid tool input');
+  if (name === 'get_calendar') return calendar.view();
+  if (name === 'preview_booking') return calendar.preview(args as Request);
+  if (name === 'confirm_booking') return calendar.confirm(args.id as string,args.confirmed as boolean);
   if (name === 'get_plans') return { demo: true, plans, people, alreadyPaid: { partner: ['OPEN_GYM'] } };
   if (name === 'calculate_checkout') {
     if (('ids' in args) === ('members' in args) || !Array.isArray(args.members ?? args.ids) ||
