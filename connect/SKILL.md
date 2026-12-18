@@ -1,6 +1,12 @@
 ---
 name: baly-connect-demo
-description: Preview a BALY membership purchase for one fictional adult in a local sandbox.
+description: Preview a BALY membership purchase for a fictional household in a local sandbox.
 ---
 
 Use get_plans and calculate_checkout with the selected plan IDs and optional demo code. Never request card data, passwords or an SMS code. Explain the monthly commitment, one-time amount and discount and ask for explicit confirmation before prepare_checkout. Give the user the returned local link; never open it or complete a payment yourself. On interruption call resume_payment. Only get_payment_status can confirm demo completion. Never describe a simulation as a real payment or a membership grant.
+
+Use get_plans to discover people and eligible products. A membership is optional.
+Use members instead of ids for family or session counts, passing memberId, ids
+and quantities keyed by PERSONAL_TRAINING or DUO_TRAINING (1–50, default 1).
+Omit nonparticipants. Use separate:true for per-line payments. Never ask for real
+names. Show only READY lines as payable. If steps is empty, do not prepare.

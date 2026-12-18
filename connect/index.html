@@ -14,7 +14,11 @@ h1{font-size:23px;margin:0 0 12px}
 small{color:#d6d7df;display:block}
 button,input{width:100%;padding:13px;border-radius:15px;color:inherit;background:#151821;border:1px solid #555968;font:inherit;margin-top:10px}
 button{cursor:pointer;font-weight:bold}
-button:first-of-type{background:#dbb976;color:#17181b}
+label{display:flex;gap:10px;align-items:center;background:#161922;border-radius:14px;margin:8px 0;padding:14px;cursor:pointer}
+input[type=checkbox]{width:22px;height:22px;margin:0;flex:none;accent-color:#dbb976}
+label:has(:checked){outline:1px solid #dbb976}
+button{white-space:pre-line;overflow-wrap:anywhere}
+button.continue,button:first-of-type{background:#dbb976;color:#17181b}
 button:disabled{opacity:.45;cursor:default}
 p{white-space:pre-line}
 #err{color:#ffaca5}

@@ -20,3 +20,9 @@ A local agent can access localhost; the demo is not a security boundary.
 Run pnpm exec tsx --test connect/demo.test.ts. Do not expose this demo over
 the network. Real deployment needs delegated authentication, scoped authorization,
 durable idempotency, independent human approval and verified provider reconciliation.
+
+Individual or family sandbox: use services without a primary plan, or choose at
+most one primary per member. For a family quote, call calculate_checkout with
+{"members":[{"memberId":"demo","ids":["PERSONAL_TRAINING","DUO_TRAINING"],"quantities":{"PERSONAL_TRAINING":2,"DUO_TRAINING":1}},{"memberId":"partner","ids":["OPEN_GYM","NUTRITION_COACHING"]}],"code":"DEMO10","separate":false}.
+Partner's Open Gym is a current-month paid fixture. Omit members not buying.
+Only demo profiles are available; no personal data is required.

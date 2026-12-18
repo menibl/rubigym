@@ -1,6 +1,6 @@
 import { createInterface } from 'node:readline';
 import { createServer } from 'node:http';
-import { plans, sandbox, summary } from './demo';
+import { plans, people, type Basket, sandbox, summary } from './demo';
 
 const demo = sandbox();
 const server = createServer((req, res) => {
@@ -31,7 +31,7 @@ const server = createServer((req, res) => {
     res.end('<html lang="he" dir="rtl"><meta name="viewport" content="width=device-width"><h1>BALY · הדמיה בלבד</h1>' +
       '<p>ללא חיוב וללא הפעלת מנוי</p>' + summary(quote).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('\n','<br>') +
       (next ? '<form method="post"><button name="step" value="' + step + '">אישור דמה · ' +
-        (next.recurring ? 'חודשי × 12' : 'חד־פעמי') + ' ₪' + next.amount + '</button></form>' : '<p>ההדמיה הסתיימה. אפשר לחזור לסוכן.</p>'));
+        (next.description ? next.description.replaceAll('&','&amp;').replaceAll('<','&lt;') + ' · ' : '') + (next.recurring ? 'חודשי × 12' : 'חד־פעמי') + ' ₪' + next.amount + '</button></form>' : '<p>ההדמיה הסתיימה. אפשר לחזור לסוכן.</p>'));
   } catch { reject(); }
 });
 
@@ -39,10 +39,16 @@ await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
 const address = server.address();
 if (!address || typeof address === 'string') throw Error('local only');
 const host = '127.0.0.1:' + address.port;
+const ids = { type: 'array', items: { type: 'string', enum: plans.map(p => p.id) }, uniqueItems:true, minItems:1 };
 const tools = [
   ['get_plans', 'List fictional catalog only', {}],
-  ['calculate_checkout', 'Preview. Optional demo code DEMO10', {
-    ids: { type: 'array', items: { type: 'string', enum: plans.map(p => p.id) }, uniqueItems: true },
+  ['calculate_checkout', 'Use ids alone for single purchases OR members for quantities or family. Optional DEMO10.', {
+    ids, separate:{ type:'boolean' },
+    members:{ type:'array', minItems:1, maxItems:people.length, items:{
+      type:'object', required:['memberId','ids'], additionalProperties:false,
+      properties:{ memberId:{type:'string',enum:people.map(p=>p.id)}, ids,
+        quantities:{type:'object',additionalProperties:{type:'integer',minimum:1,maximum:50}} }
+    }},
     code: { type: 'string' }
   }],
   ['prepare_checkout', 'Only after explicit user confirmation. Show link to human, never follow it.', {
@@ -53,13 +59,19 @@ const tools = [
 ] as const;
 const definitions = tools.map(([name, description, properties]) => ({ name, description,
   inputSchema: { type: 'object', properties, additionalProperties: false,
-    required: Object.keys(properties).filter(k => k !== 'code') } }));
+    required: name === 'calculate_checkout' ? [] : Object.keys(properties) } }));
 
 function call(name: string, args: Record<string, unknown>) {
   const tool = definitions.find(t => t.name === name);
   if (!tool || Object.keys(args).some(k => !Object.hasOwn(tool.inputSchema.properties, k))) throw Error('Invalid tool input');
-  if (name === 'get_plans') return { demo: true, plans };
-  if (name === 'calculate_checkout') return demo.preview(args.ids as string[], args.code as string);
+  if (name === 'get_plans') return { demo: true, plans, people, alreadyPaid: { partner: ['OPEN_GYM'] } };
+  if (name === 'calculate_checkout') {
+    if (('ids' in args) === ('members' in args) || !Array.isArray(args.members ?? args.ids) ||
+        ('members' in args && (!Array.isArray(args.members) || args.members.some(r => !r || typeof r !== 'object'))) ||
+        ('ids' in args && (!Array.isArray(args.ids) || args.ids.some(id => typeof id !== 'string'))))
+      throw Error('Supply either ids or members');
+    return demo.preview((args.members ?? args.ids) as Basket[] | string[], args.code as string, args.separate as boolean);
+  }
   const state = name === 'prepare_checkout' ? demo.prepare(args.id as string, args.confirmed === true) : demo.status();
   if (name === 'get_payment_status' || state.status !== 'DEMO_PENDING') return state;
   return { ...state, demoUrl: 'http://' + host + '/' + state.id };
