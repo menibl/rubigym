@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>BALY Connect · תרגול רכישה</title>
+<style>
+*{box-sizing:border-box}
+body{background:#121419;color:#f5f3ed;font:17px/1.6 system-ui;margin:0}
+main{width:min(100%,480px);margin:auto;padding:24px 16px}
+header{color:#e2be77;font-weight:700;letter-spacing:2px}
+article,section{padding:18px;border:1px solid #393d49;background:#21232c;border-radius:22px;margin-top:18px}
+h1{font-size:23px;margin:0 0 12px}
+small{color:#d6d7df;display:block}
+button,input{width:100%;padding:13px;border-radius:15px;color:inherit;background:#151821;border:1px solid #555968;font:inherit;margin-top:10px}
+button{cursor:pointer;font-weight:bold}
+button:first-of-type{background:#dbb976;color:#17181b}
+button:disabled{opacity:.45;cursor:default}
+p{white-space:pre-line}
+#err{color:#ffaca5}
+</style>
+<main>
+<header>BALY CONNECT</header>
+<small>דמו של שיחה עם סוכן · ללא חיוב או הפעלת מנוי</small>
+<article>
+<h1 id="question"></h1>
+<div id="choices"></div>
+<p id="err" role="alert"></p>
+</article>
+<small>נתוני דמה בלבד · רענון הדף מתחיל תרגול חדש</small>
+</main>
+<script type="module" src="./demo.js"></script>
+</html>
