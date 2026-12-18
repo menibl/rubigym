@@ -1,7 +1,7 @@
-import {bookingDemo, profiles, type Request} from './bookings';
+import {bookingDemo, type Request} from './bookings';
 import { createInterface } from 'node:readline';
 import { createServer } from 'node:http';
-import { plans, people, type Basket, sandbox, summary } from './demo';
+import { plans, profiles, people, type Basket, sandbox, summary } from './demo';
 
 const demo = sandbox();
 const server = createServer((req, res) => {
@@ -43,7 +43,10 @@ const host = '127.0.0.1:' + address.port;
 const ids = { type: 'array', items: { type: 'string', enum: plans.map(p => p.id) }, uniqueItems:true, minItems:1 };
 const calendar = bookingDemo();
 const tools = [
-  ['get_calendar','Demo: slots, free counts, cards, family profiles, bookings, history and notices',{}],
+  ['get_calendar','Eligible slots only. Defaults to demo. For DUO pass two family IDs payer first. For MOVE pass from and original memberIds. Offer only if requested kind is unavailable and offer exists.',{
+    memberIds:{type:'array',uniqueItems:true,minItems:1,maxItems:3,items:{type:'string',enum:profiles.map(p=>p.id)}},
+    from:{type:'string'}
+  }],
   ['preview_booking','Preview only. DUO payer first. MOVE requires targetId. Present message before asking confirmation.',{
     action:{type:'string',enum:['BOOK','MOVE','CANCEL']},
     memberIds:{type:'array',uniqueItems:true,minItems:1,maxItems:3,items:{type:'string',enum:profiles.map(p=>p.id)}},
@@ -55,7 +58,7 @@ const tools = [
     ids, separate:{ type:'boolean' },
     members:{ type:'array', minItems:1, maxItems:people.length, items:{
       type:'object', required:['memberId','ids'], additionalProperties:false,
-      properties:{ memberId:{type:'string',enum:people.map(p=>p.id)}, ids,
+      properties:{ memberId:{type:'string',enum:profiles.map(p=>p.id)}, ids,
         quantities:{type:'object',additionalProperties:{type:'integer',minimum:1,maximum:50}} }
     }},
     code: { type: 'string' }
@@ -68,15 +71,15 @@ const tools = [
 ] as const;
 const definitions = tools.map(([name, description, properties]) => ({ name, description,
   inputSchema: { type: 'object', properties, additionalProperties: false,
-    required: name === 'calculate_checkout' ? [] : Object.keys(properties).filter(k=>k!=="targetId") } }));
+    required: name === 'calculate_checkout' || name === 'get_calendar' ? [] : Object.keys(properties).filter(k=>k!=="targetId") } }));
 
 function call(name: string, args: Record<string, unknown>) {
   const tool = definitions.find(t => t.name === name);
   if (!tool || Object.keys(args).some(k => !Object.hasOwn(tool.inputSchema.properties, k))) throw Error('Invalid tool input');
-  if (name === 'get_calendar') return calendar.view();
+  if (name === 'get_calendar') return {...calendar.view(),...calendar.options(args.memberIds as string[],args.from as string)};
   if (name === 'preview_booking') return calendar.preview(args as Request);
   if (name === 'confirm_booking') return calendar.confirm(args.id as string,args.confirmed as boolean);
-  if (name === 'get_plans') return { demo: true, plans, people, alreadyPaid: { partner: ['OPEN_GYM'] } };
+  if (name === 'get_plans') return { demo: true, plans, people, profiles, alreadyPaid: { partner: ['OPEN_GYM'] } };
   if (name === 'calculate_checkout') {
     if (('ids' in args) === ('members' in args) || !Array.isArray(args.members ?? args.ids) ||
         ('members' in args && (!Array.isArray(args.members) || args.members.some(r => !r || typeof r !== 'object'))) ||

@@ -10,11 +10,13 @@ export const people = [
   { id: 'partner', name: 'יובל', age: 34 },
   { id: 'teen', name: 'עומר', age: 16 }
 ];
+export const profiles = [...people, {id:'expired',name:'דנה · מנוי שפג',age:28},
+  {id:'frozen',name:'טל · בהקפאה',age:32}, {id:'empty',name:'גל · כרטיסייה ריקה',age:26}];
 export const available = (person: typeof people[number]) => plans.filter(p => canPurchasePlan(p, person));
 export type Basket = { memberId: string; ids: string[]; quantities?: Record<string, number> };
 
 function selection(row: Basket) {
-  const person = people.find(p => p.id === row?.memberId);
+  const person = profiles.find(p => p.id === row?.memberId);
   if (!person || Object.keys(row).some(k => !['memberId','ids','quantities'].includes(k)))
     throw Error('פרטי הבחירה אינם תקינים');
   const { ids, quantities = {} } = row;
@@ -35,6 +37,8 @@ function selection(row: Basket) {
 export function calculate(input: string[] | Basket[], code = '', separate = false) {
   if (!Array.isArray(input) || !input.length || typeof separate !== 'boolean') throw Error('בחירה לא תקינה');
   const rows: Basket[] = typeof input[0] === 'string' ? [{ memberId: 'demo', ids: input as string[] }] : input as Basket[];
+  if (rows.length > 1 && rows.some(row => !people.some(p => p.id === row?.memberId)))
+    throw Error('אין לשלב חשבון דמה נפרד ברכישה משפחתית');
   if (rows.length > people.length || new Set(rows.map(r => r?.memberId)).size !== rows.length)
     throw Error('יש לבחור כל אדם פעם אחת בלבד');
   if (typeof code !== 'string' || (code.trim() && code.trim().toUpperCase() !== 'DEMO10'))
@@ -93,7 +97,7 @@ export function sandbox() {
 
 export function summary(quote: Quote) {
   const total = quote.steps.reduce((sum, s) => sum + Math.round(s.amount * 100), 0) / 100;
-  const rows = people.flatMap(person => {
+  const rows = profiles.flatMap(person => {
     const lines = quote.lines.filter(l => l.memberId === person.id);
     if (!lines.length) return [];
     const subtotal = lines.reduce((sum,l) => sum + (l.status === 'READY' ? Math.round(l.amount*100) : 0),0)/100;

@@ -17,3 +17,10 @@ For DUO list payer first. Explain any waitlist, lost credit or penalty. Ask
 for explicit consent, then confirm_booking with the preview id and confirmed=true.
 Verify get_calendar. Never call a waitlist entry a confirmed seat or claim
 the actual club received anything.
+
+Call get_calendar with the requested memberIds before suggesting times. For DUO
+supply both family members, payer first. For MOVE also pass from with the old slot ID.
+Present only returned slots. Say explicitly when waitlistOnly. If the user wants
+an unavailable kind, explain its reason and offer a quote only when offer is
+present, using its memberId and planId. Never initiate purchase without consent.
+Separate demo profiles cannot be combined with family purchases.

@@ -32,3 +32,8 @@ grant access. Use get_calendar, preview_booking then confirm_booking. For DUO
 pass the payer first. Use a booking's exact memberIds and slotId for MOVE
 (with targetId) or CANCEL. Only demo profiles; no database or live notifications.
 Reopening or refreshing clears all changes. No real coach synchronization.
+
+Calendar discovery: choose participants first. get_calendar defaults to demo;
+pass memberIds for another profile or a pair (payer first). Pass from with
+the booked slot ID to list only safe moves. Only waitlistOnly entries are
+waitlist attempts. Offers are optional demo quotes, not access grants.
