@@ -46,6 +46,12 @@ jobs:
           # The static test UI opens the RIVHIT TEST checkout through the GCP API.
           VITE_PAYMENT_API_URL: https://balywellness.com
 
+      - name: Build isolated BALY Connect demo (Pages only)
+        run: |
+          pnpm exec esbuild connect/web.ts --bundle --format=esm --outfile=dist/connect/demo.js
+          cp connect/index.html dist/connect/
+          cp connect/SKILL.md dist/connect/
+
       - name: Validate static chat styles
         # Check the actual public bundle before publishing, not just TS sources.
         run: node scripts/check-chat-styles.mjs
