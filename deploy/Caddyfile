@@ -3,6 +3,16 @@
   admin 127.0.0.1:2019
 }
 
+www.{$APP_DOMAIN} {
+  header {
+    Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    -Server
+  }
+  # Fixed canonical host, preserve path/query and method; never proxy login or
+  # payment requests under a second origin. Caddy manages this host's TLS too.
+  redir https://{$APP_DOMAIN}{uri} 308
+}
+
 {$APP_DOMAIN}, {$LANDING_DOMAIN} {
   encode zstd gzip
 
