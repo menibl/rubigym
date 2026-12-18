@@ -38,7 +38,13 @@ test('MCP stdio, interrupted checkout, browser-only steps and replay', {timeout:
   assert.ok((await rpc('initialize',{protocolVersion:'2025-06-18'})).capabilities.tools);
   child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
   assert.equal((await rpc('tools/list')).tools.length,8);
-  const slot = (await tool('get_calendar')).slots.find(s=>s.kind==='DUO' && s.free);
+  const single = await tool('get_calendar',{memberIds:['partner']});
+  assert.ok(!single.slots.some(s=>s.kind==='GROUP'||s.kind==='DUO'));
+  const offer = single.unavailable.find(u=>u.kind==='GROUP').offer;
+  assert.equal(offer.memberId,'partner');
+  assert.equal(offer.planId,'GROUP_MONTHLY');
+  await assert.rejects(tool('get_calendar',{memberIds:['unknown']}));
+  const slot = (await tool('get_calendar',{memberIds:['demo','partner']})).slots.find(s=>s.kind==='DUO' && s.free);
   const preview = await tool('preview_booking',{action:'BOOK',memberIds:['demo','partner'],slotId:slot.id});
   await assert.rejects(tool('confirm_booking',{id:preview.id,confirmed:false}));
   assert.equal((await tool('get_calendar')).bookings.length,0);
@@ -165,4 +171,42 @@ test('late cancellation needs fresh explicit confirmation and does not refund',(
   assert.throws(()=>demo.confirm(late.id,true));
   demo.confirm(demo.preview({...req,action:'CANCEL'}).id,true);
   assert.equal(demo.view().members[0].solo,3);
+});
+
+test('options enforce permissions and do not consume a preview, seats or credits',()=>{
+  const {demo}=fixture();
+  const before=demo.view();
+  const preview=demo.preview({action:'BOOK',slotId:'DUO-1-17',memberIds:['demo','partner']});
+  const single=demo.options(['partner']);
+  assert.ok(single.slots.some(s=>s.kind==='OPEN_GYM' && s.waitlistOnly));
+  assert.ok(single.slots.every(s=>s.kind==='OPEN_GYM'||s.kind==='SOLO'));
+  const pair=demo.options(['demo','partner']);
+  assert.ok(pair.slots.some(s=>s.kind==='DUO'));
+  assert.ok(pair.slots.every(s=>!s.waitlistOnly && s.free>=2 && s.kind!=='GROUP'));
+  assert.equal(pair.unavailable.find(u=>u.kind==='GROUP')?.offer?.memberId,'partner');
+  assert.deepEqual(demo.view(),before);
+  demo.confirm(preview.id,true);
+  assert.ok(!demo.options(['demo','partner']).slots.some(s=>s.id==='DUO-1-17'));
+  assert.ok(!demo.options(['demo']).slots.some(s=>s.id==='GROUP-1-17'));
+  assert.equal(demo.view().members[0].duo,2);
+});
+test('blocked accounts, missing credit offers and safe moves',()=>{
+  const {demo,commit}=fixture();
+  for (const id of ['expired','frozen']) {
+    const result=demo.options([id]);
+    assert.equal(result.slots.length,0);
+    assert.ok(result.unavailable.every(u=>!u.offer));
+  }
+  const empty=demo.options(['empty']);
+  assert.equal(empty.slots.length,0);
+  const offer=empty.unavailable.find(u=>u.kind==='SOLO')!.offer!;
+  assert.equal(offer.planId,'PERSONAL_TRAINING');
+  assert.equal(calculate([{memberId:offer.memberId,ids:[offer.planId]}]).lines[0].memberId,'empty');
+  assert.throws(()=>calculate(['empty','demo'].map(memberId=>({memberId,ids:['OPEN_GYM']}))));
+  commit('OPEN_GYM-1-18');
+  commit('OPEN_GYM-1-19');
+  assert.ok(!demo.options().slots.some(s=>s.id.startsWith('OPEN_GYM-1-')));
+  const move=demo.options(['demo'],'OPEN_GYM-1-18');
+  assert.deepEqual(move.slots.filter(s=>s.id.startsWith('OPEN_GYM-1-')).map(s=>s.id),['OPEN_GYM-1-20']);
+  assert.equal(demo.view().bookings.length,2);
 });

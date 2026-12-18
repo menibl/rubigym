@@ -1,5 +1,5 @@
 import {bookingDemo,kinds,type Kind,type Request} from './bookings';
-import { available, people, calculate, type Basket, sandbox, summary } from './demo';
+import { available, profiles, people, calculate, type Basket, sandbox, summary } from './demo';
 const choices = document.querySelector('#choices')!;
 const error = document.querySelector('#err')!;
 let demo = sandbox();
@@ -115,7 +115,7 @@ function review() {
     resume();
   });
   proceed.className = 'continue';
-  button('שינוי בחירה', family ? household : () => edit(people[0]));
+  button('שינוי בחירה', family ? household : () => edit(profiles.find(p=>cart.has(p.id))!));
   button('התחלה מחדש', start);
   function update() {
     proceed.disabled = true;
@@ -191,42 +191,66 @@ function balances() {
   back();
 }
 function categories() {
-  page('איזה אימון תרצו?');
-  for (const kind of Object.keys(kinds) as Kind[]) button(kinds[kind],()=>participants(kind));
+  page('עבור מי לחפש אימונים?');
+  for (const person of profiles) button(person.name,()=>eligible([person.id]));
+  button('בחירת שני בני משפחה · כולל זוגי',()=>{
+    page('מי הראשון? באימון זוגי הכרטיסייה שלו תשמש לתשלום');
+    for (const payer of people) button(payer.name,()=>{
+      page('מי מצטרף ל'+payer.name+'?');
+      for (const other of people.filter(p=>p.id!==payer.id))
+        button(other.name,()=>eligible([payer.id,other.id]));
+      button('חזרה',categories);
+    });
+    button('חזרה',categories);
+  });
+  button('כל המשפחה',()=>eligible(people.map(p=>p.id)));
   back();
 }
-function participants(kind:Kind) {
-  page(kind==='DUO'?'מי משלם מהכרטיסייה הזוגית?':'עבור מי להירשם?');
-  const {members}=calendar.view();
-  for (const m of members) {
-    if (kind==='DUO' && !m.family) continue;
-    button(m.name,()=>{
-      if (kind!=='DUO') return slots(kind,[m.id]);
-      page('עם מי להתאמן?');
-      for (const partner of members.filter(p=>p.family && p.id!==m.id))
-        button(partner.name,()=>slots(kind,[m.id,partner.id]));
+function eligible(memberIds:string[]) {
+  const result=calendar.options(memberIds);
+  const names=memberIds.map(id=>profiles.find(p=>p.id===id)!.name).join(' + ');
+  page('אימונים מתאימים · '+names);
+  for (const kind of new Set(result.slots.map(s=>s.kind))) {
+    const waitOnly=result.slots.filter(s=>s.kind===kind).every(s=>s.waitlistOnly);
+    button(kinds[kind]+(waitOnly?' · המתנה בלבד':''),()=>slots(kind,memberIds));
+  }
+  if (!result.slots.length) text('אין כרגע אימונים מתאימים.');
+  if (result.unavailable.length) {
+    const explain=()=>{
+      page('סיבות לאי־זכאות וזמינות');
+      for (const {kind,reason,offer} of result.unavailable) {
+        text(kinds[kind]+' · '+reason);
+        if (offer) {
+          const person=profiles.find(p=>p.id===offer.memberId)!;
+          button('בדיקת מחיר לדוגמה · '+person.name+' · '+offer.label,()=>{
+            start();
+            cart.set(person.id,{memberId:person.id,ids:[offer.planId]});
+            review();
+          });
+        }
+      }
+      text('רכישה בדמו אינה משנה את הזכאות ביומן.');
+      button('חזרה',()=>eligible(memberIds));
       back();
-    });
+    };
+    button('חסר סוג אימון? בדיקת זכאות ואפשרויות',explain);
   }
-  if (kind==='GROUP' || kind==='OPEN_GYM') {
-    button('אני ויובל יחד',()=>slots(kind,['demo','partner']));
-    button('כל המשפחה',()=>slots(kind,['demo','partner','teen']));
-  }
-  button('חזרה לסוג האימון',categories);
+  button('שינוי משתתפים',categories);
   back();
 }
 function slots(kind:Kind, memberIds:string[], old?:Booking) {
+  const options=calendar.options(memberIds,old?.slotId);
+  const matches=options.slots.filter(s=>s.kind===kind);
   page((old?'מעבר לשעה אחרת · ':'')+kinds[kind]);
-  text('שעון ישראל · הזכאות תיבדק בבחירה');
-  for (const s of calendar.view().slots.filter(s=>s.kind===kind && s.id!==old?.slotId)) {
+  text('שעון ישראל · הזכאות תיבדק שוב באישור');
+  if (!matches.length) text(options.unavailable.find(u=>u.kind===kind)?.reason || 'אין שעות מתאימות.');
+  for (const s of matches) {
     const card = kind==='SOLO'||kind==='DUO';
-    const full = s.free<memberIds.length;
-    const blocked = full && (card || !!old || memberIds.length>1);
-    button(s.label+'\n'+(blocked?'אין מספיק מקום':full?'רשימת המתנה':card?'פנוי':s.free+' מקומות פנויים'),
+    button(s.label+'\n'+(s.waitlistOnly?'רשימת המתנה בלבד':card?'פנוי':s.free+' מקומות פנויים'),
       ()=>verify(old?{action:'MOVE',memberIds,slotId:old.slotId,targetId:s.id}:
-        {action:'BOOK',memberIds,slotId:s.id},()=>slots(kind,memberIds,old))).disabled=blocked;
+        {action:'BOOK',memberIds,slotId:s.id},()=>slots(kind,memberIds,old)));
   }
-  button('חזרה',old?mine:()=>participants(kind));
+  button('חזרה',old?mine:()=>eligible(memberIds));
   back();
 }
 function verify(request:Request, cancel:()=>void) {
