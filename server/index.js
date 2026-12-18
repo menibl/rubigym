@@ -1,3 +1,4 @@
+import { connectPilot } from './connect-pilot.js';
 import { handleWorkoutAi, resolveOpenAiApiKey } from './workout-ai.js';
 import { CALENDAR_VIEWER, viewerRouteAllowed, calendarViewerPayload } from './calendar-viewer.js';
 import {changedAccountUsers} from './account-identity-sync.js';
@@ -2687,6 +2688,9 @@ const handleApi = async (request, env, url) => {
         return json({ workingValues: values }, 200, headers);
       }
       return json({ message: 'התוכנית עודכנה במקביל. יש לרענן ולנסות שוב.' }, 409, headers);
+    }
+    if (url.pathname.startsWith('/api/connect-pilot/')) {
+      return await connectPilot(request,env,getIdentity);
     }
     if (url.pathname === '/api/bookings/calendar-view' && request.method === 'GET') {
       const identity = await getIdentity({ allowViewer: true });

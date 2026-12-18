@@ -49,6 +49,7 @@ import {
 import { getAppBootstrap, getClubState, getClubStateIfChanged, type ClubStateEnvelope, loginWithPassword, loginWithPhone, logoutServerSession, registerFamilyMember, registerServerUser, requestPhoneCode, saveClubState, syncServerPushSubscription, updateServerPassword, verifyRegistrationPhone } from './data/clubServer';
 import { AdminDashboard } from './components/AdminDashboard';
 import { CoachDashboard } from './components/CoachDashboard';
+import { ConnectPilot } from './components/ConnectPilot';
 import { TraineeDashboard } from './components/TraineeDashboard';
 import { resolveSessionProgram } from './data/sessionProgram';
 import { homeGroupSessions } from '../shared/group-program-access.js';
@@ -999,6 +1000,9 @@ export default function App() {
       <main className="app-main flex-grow max-w-7xl w-full mx-auto px-4 py-6 sm:px-6 lg:px-8">
         {/* Dynamic Dashboards */}
         <div className="dashboard-stage transition-all duration-300">
+          {activeUser.role===UserRole.TRAINEE && window.location?.origin==='https://balywellness.com' &&
+            new URLSearchParams(window.location.search).get('connect')==='pilot' &&
+            <ConnectPilot key={activeUser.id} userId={activeUser.id} />}
           {!workspaceView && (
             <RoleWorkspaceLanding
               activeUser={activeUser}
