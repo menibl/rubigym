@@ -22,6 +22,7 @@ const tools = ['read_my_bookings','read_my_membership','read_club_schedule'].map
   name, description:['My next 20 bookings and waitlist entries, personal and duo balances.',
     'My recorded primary membership and expiry, without billing details.',
     'Next 40 scheduled group and Open Gym starts, not a guarantee of eligibility or availability.'][i],
+  title:['My bookings','My membership','Club schedule'][i],
   inputSchema:{type:'object',properties:{},additionalProperties:false},
   securitySchemes:[{type:'oauth2',scopes:[scope]}],
   _meta:{securitySchemes:[{type:'oauth2',scopes:[scope]}]},
@@ -75,7 +76,7 @@ export function createReadConnection(clock=Date.now) {
       const now=clock();
       for (const [key,v] of pending) if (v.until<=now) pending.delete(key);
       if (grant?.until<=now) grant=undefined;
-      const type=req.headers.get('content-type')?.split(';')[0].trim();
+      const type=req.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
       if (req.method==='GET' && path.startsWith(protectedPath))
         return json({resource,authorization_servers:[issuer],scopes_supported:[scope],bearer_methods_supported:['header']});
       if (req.method==='GET' && path===issuerPath)
@@ -152,14 +153,16 @@ export function createReadConnection(clock=Date.now) {
         }
         const token=nonce();
         grant={session:authorized.session,token:hash(token),until:clock()+900000,calls:0,reset:0};
-        return report('issued',json({access_token:token,token_type:'Bearer',expires_in:900,scope}));
+        return report('issued',json({access_token:token,token_type:'Bearer',expires_in:900,scope},200,
+          {'Cache-Control':'no-store',Pragma:'no-cache'}));
       }
       if (path!=='/mcp') return denied();
       const challenge=()=>json({error:'invalid_token'},401,{
         'WWW-Authenticate':'Bearer resource_metadata="'+issuer+protectedPath+'/mcp", scope="'+scope+'"'});
       const current=grant;
       const rpc=type==='application/json'?await req.json().catch(()=>null):null;
-      const discovery=rpc?.jsonrpc==='2.0' && ['initialize','ping','tools/list','notifications/initialized'].includes(rpc.method);
+      const discovery=rpc?.jsonrpc==='2.0' && ['initialize','ping','tools/list','notifications/initialized',
+        'resources/list','resources/templates/list','prompts/list'].includes(rpc.method);
       if (!discovery || req.headers.has('authorization')) {
         const bearer=req.headers.get('authorization')?.match(/^Bearer ([\w-]{43})$/i)?.[1];
         if (!bearer || current?.token!==hash(bearer)) return challenge();
@@ -177,9 +180,14 @@ export function createReadConnection(clock=Date.now) {
       if (rpc.id===undefined) return new Response(null,{status:202,headers});
       const envelope={jsonrpc:'2.0',id:rpc.id};
       const result=value=>json({...envelope,result:value});
-      const error=code=>json({...envelope,error:{code,message:'Unavailable'}});
+      const error=code=>report('rpc_error',json({...envelope,error:{code,message:'Unavailable'}}));
       if (rpc.method==='initialize') return result({protocolVersion:['2025-11-25','2025-06-18','2025-03-26'].includes(rpc.params?.protocolVersion)
-        ? rpc.params.protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'baly-read',version:'1.0.0'}});
+        ? rpc.params.protocolVersion:'2025-11-25',capabilities:{tools:{listChanged:false}},
+        serverInfo:{name:'baly-read',title:'BALY Wellness',version:'1.0.1'}});
+      // Some clients enumerate optional catalogs even for tools-only servers.
+      if (rpc.method==='resources/list') return result({resources:[]});
+      if (rpc.method==='resources/templates/list') return result({resourceTemplates:[]});
+      if (rpc.method==='prompts/list') return result({prompts:[]});
       if (rpc.method==='ping') return result({});
       if (rpc.method==='tools/list') return result({tools});
       if (rpc.method!=='tools/call') return error(-32601);
