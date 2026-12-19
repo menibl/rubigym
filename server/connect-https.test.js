@@ -1,0 +1,136 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer, request } from 'node:https';
+import { randomBytes, createHash } from 'node:crypto';
+import selfsigned from 'selfsigned';
+import worker from './index.js';
+import {createConnectSupervisor} from './connect-supervisor.js';
+
+// Local transport only: generated certificate, no external providers, no persistent store.
+async function loopback(t, env) {
+  const tls = await selfsigned.generate([{name:'commonName',value:'localhost'}], {
+    algorithm:'sha256', keySize:2048,
+    extensions:[{name:'subjectAltName',altNames:[{type:7,ip:'127.0.0.1'}]}]
+  });
+  const server = createServer({key:tls.private,cert:tls.cert},async (incoming,outgoing)=>{
+    try {
+      const chunks=[];
+      for await (const data of incoming) chunks.push(data);
+      const res=await worker.fetch(new Request(env.BALY_MCP_ORIGIN+incoming.url,{
+        method:incoming.method,headers:incoming.headers,body:chunks.length?Buffer.concat(chunks):undefined
+      }),env);
+      outgoing.writeHead(res.status,Object.fromEntries(res.headers));
+      outgoing.end(Buffer.from(await res.arrayBuffer()));
+    } catch { outgoing.writeHead(500).end(); }
+  });
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const port=server.address().port;
+  env.BALY_MCP_ORIGIN='https://127.0.0.1:'+port;
+  return (path,body,headers={})=>new Promise((resolve,reject)=>{
+    const form=body instanceof URLSearchParams;
+    const req=request({hostname:'127.0.0.1',port,path,agent:false,ca:tls.cert,rejectUnauthorized:true,
+      method:body?'POST':'GET',headers:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json',...headers},
+      timeout:5000},res=>{
+        let raw='';
+        res.setEncoding('utf8');
+        res.on('data',data=>{raw+=data;});
+        res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,json:()=>JSON.parse(raw)}));
+      });
+    req.on('error',reject);
+    req.on('timeout',()=>req.destroy(new Error('Loopback timeout')));
+    req.end(form?body.toString():JSON.stringify(body));
+  });
+}
+
+test('HTTPS loopback: test phone login, consent, PKCE, MCP and logout',async t=>{
+  const phone='0500000000',id='synthetic';
+  const user={id,role:'TRAINEE',phone,name:'Fixture',membershipType:'OPEN_GYM',personalTrainingRemaining:3};
+  const payload={users:[user],sessions:[],openGymSessions:[
+    {date:'2099-01-05',timeSlot:'18:00-19:00',registeredUsers:[id,'unrelated']},
+    {date:'2099-01-06',timeSlot:'18:00-19:00',registeredUsers:['unrelated']}]};
+  const original=structuredClone(payload);
+  let otp;
+  const sessions=new Map();
+  const account={role:'TRAINEE',user_id:id};
+  const store={
+    getClubState:async()=>({payload}),
+    getAccountByLogin:async(_,login)=>login===phone?account:null,
+    getAccount:async(_,key)=>key===id?account:null,
+    createSession:async(key,club_id,user_id)=>sessions.set(key,{club_id,user_id}),
+    getSession:async key=>sessions.get(key),deleteSession:async key=>sessions.delete(key),
+    getOtpRequestStats:async()=>({requestsLastHour:0}),
+    createOtpChallenge:async v=>{otp={...v,expires_at:v.expiresAt,attempts:0,max_attempts:v.maxAttempts};},
+    getLatestOtpChallenge:async()=>otp,
+    consumeOtpChallenge:async(key,digest)=>{
+      if (!otp || otp.id!==key || digest!==otp.codeHash) return false;
+      otp=null;
+      return true;
+    }
+  };
+  const env={CLUB_ID:'local',STATE_STORE:store,BALY_MCP_MODE:'private-read',BALY_CONNECT_TRAINEE_ID:id,
+    SMS_TEST_MODE:'true',SMS_OTP_SIGNING_SECRET:randomBytes(32).toString('hex')};
+  const call=await loopback(t,env);
+  const origin=env.BALY_MCP_ORIGIN;
+  let config;
+  const supervisor=createConnectSupervisor({origin,read:async()=>JSON.stringify(config)});
+  t.after(supervisor.close);
+  env.connectHandler=supervisor.handle;
+  assert.equal((await call('/mcp',{})).status,404);
+  assert.equal(supervisor.running(),false);
+  config={version:1,enabled:true,trainee:id,generation:'fixture1'};
+  const discovery=await call('/mcp',{jsonrpc:'2.0',method:'initialize',id:1});
+  assert.equal(discovery.status,401);
+  assert.ok(discovery.headers['www-authenticate'].includes(origin+'/.well-known/oauth-protected-resource/mcp'));
+  const meta=(await call('/.well-known/oauth-protected-resource/mcp')).json();
+  assert.equal(meta.resource,origin+'/mcp');
+  const issuer=(await call('/.well-known/oauth-authorization-server')).json();
+  assert.equal(issuer.issuer,origin);
+  const verifier=randomBytes(32).toString('base64url');
+  const client={client_id:'baly-chatgpt-pilot',resource:meta.resource,
+    redirect_uri:'https://chatgpt.com/connector_platform_oauth_redirect'};
+  const params=new URLSearchParams({...client,response_type:'code',state:'test-state',scope:'baly.read',
+    code_challenge_method:'S256',code_challenge:createHash('sha256').update(verifier).digest('base64url')});
+  const begin=await call(new URL(issuer.authorization_endpoint).pathname+'?'+params);
+  assert.equal(begin.status,303);
+  const target=new URL(begin.headers.location);
+  assert.equal(target.origin,origin);
+  const consent={request:target.searchParams.get('request'),userId:id,action:'approve'};
+  assert.equal((await call('/api/connect-read',consent,{origin})).status,404);
+  const sms=await call('/api/auth/request-phone-code',{phone,purpose:'LOGIN'},{origin});
+  assert.equal(sms.status,202);
+  assert.equal(sms.json().testMode,true);
+  const login=await call('/api/auth/phone-login',{phone,otp:'1111'},{origin});
+  assert.equal(login.status,200);
+  const browser={origin,cookie:login.headers['set-cookie'][0].split(';')[0]};
+  const approve=await call('/api/connect-read',consent,browser);
+  assert.equal(approve.status,200);
+  const next=new URL(approve.json().next);
+  assert.ok(next.origin+next.pathname===client.redirect_uri);
+  assert.equal(next.searchParams.get('iss'),origin);
+  assert.equal(next.searchParams.get('state'),'test-state');
+  const form=new URLSearchParams({...client,code:next.searchParams.get('code'),code_verifier:verifier,grant_type:'authorization_code'});
+  const tokenPath=new URL(issuer.token_endpoint).pathname;
+  const exchanges=await Promise.all([call(tokenPath,form),call(tokenPath,form)]);
+  assert.deepEqual(exchanges.map(r=>r.status).sort(),[200,400]);
+  const token=exchanges.find(r=>r.status===200).json();
+  const rpc=(method,params={},id=1)=>call('/mcp',{jsonrpc:'2.0',method,params,id},
+    {Authorization:'Bearer '+token.access_token,Accept:'application/json, text/event-stream'});
+  assert.equal((await rpc('initialize',{protocolVersion:'2025-06-18'})).status,200);
+  assert.equal((await call('/mcp',{jsonrpc:'2.0',method:'notifications/initialized'},
+    {Authorization:'Bearer '+token.access_token})).status,202);
+  assert.equal((await rpc('tools/list')).json().result.tools.length,3);
+  const read=()=>rpc('tools/call',{name:'read_my_bookings',arguments:{}});
+  const result=JSON.parse((await read()).json().result.content[0].text);
+  assert.deepEqual(result.bookings,[{date:'2099-01-05',time:'18:00',kind:'OPEN_GYM',status:'REGISTERED'}]);
+  assert.equal(result.personalRemaining,3);
+  assert.equal((await call('/api/auth/logout',{},browser)).status,200);
+  assert.equal((await read()).status,401);
+  config={version:1,enabled:false};
+  assert.equal((await call('/mcp',{})).status,404);
+  assert.equal(supervisor.running(),false);
+  assert.equal((await call('/api/auth/session')).status,401);
+  assert.deepEqual(payload,original);
+});

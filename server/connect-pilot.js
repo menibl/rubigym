@@ -8,7 +8,7 @@ const deny = () => reply({available:false},404);
 const count = value => Number.isSafeInteger(value) && value>=0 ? value : null;
 
 // No titles, notes, arbitrary profile fields, participant IDs or checkout data.
-function snapshot(payload, id, now) {
+export function snapshot(payload, id, now) {
   const user = payload.users?.find(u=>u.id===id);
   if (user?.role!=='TRAINEE' || user.registrationIncomplete || payload.deletedUserIds?.includes(id)) return deny();
   const bookings = [];
