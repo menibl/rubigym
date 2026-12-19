@@ -22,6 +22,14 @@ test('auth diagnostics use fixed labels only, never request values',async t=>{
     ['authorize',400,'client'],['authorize',400,'redirect'],['consent',404,'no_session'],['token',400,'client']
   ]);
   assert.ok(!JSON.stringify(logs).includes('private-marker'));
+  logs.length=0;
+  await send('/mcp',{method:'POST',headers:{'Content-Type':'Application/JSON; charset=utf-8'},
+    body:JSON.stringify({jsonrpc:'2.0',method:'tools/list',id:'private-marker'})});
+  await send('/mcp',{method:'POST',headers:{'Content-Type':'application/json',authorization:'Bearer private-marker'},
+    body:JSON.stringify({jsonrpc:'2.0',method:'private-marker',id:2})});
+  assert.deepEqual(logs.map(([prefix,status,time,...rest])=>[status,...rest]),
+    [['success','tools/list',200,'anonymous'],['failure','other',401,'with_auth']]);
+  assert.ok(!JSON.stringify(logs).includes('private-marker'));
 });
 
 test('worker fails closed, isolates crashes and requires a fresh activation',async t=>{

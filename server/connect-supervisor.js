@@ -133,14 +133,20 @@ export function createConnectSupervisor({read=control,spawn=fork,interval=1000,t
 
   async function handle(req,env,getIdentity) {
     const stage=stages.get(new URL(req.url).pathname);
+    let operation='other';
     let reason;
-    const response=await dispatch(req,env,getIdentity,value=>{reason=value;});
+    const response=await dispatch(req,env,getIdentity,value=>{reason=value;},value=>{operation=value;});
+    if (new URL(req.url).pathname==='/mcp') {
+      const outcome=reason==='rpc_error'?'rpc_error':response.ok?'success':'failure';
+      console.info('BALY Connect MCP',outcome,new Date().toISOString(),operation,response.status,
+        req.headers.has('authorization')?'with_auth':'anonymous');
+    }
     if (stage) console.info('BALY Connect auth',new Date().toISOString(),stage,response.status,
       reasons.has(reason)?reason:'unclassified');
     return response;
   }
 
-  async function dispatch(req,env,getIdentity,trace) {
+  async function dispatch(req,env,getIdentity,trace,setOperation) {
     try {
       const url=new URL(req.url);
       if (url.origin!==origin || !['GET','POST'].includes(req.method)) return unavailable(404);
@@ -152,6 +158,14 @@ export function createConnectSupervisor({read=control,spawn=fork,interval=1000,t
       if (active && active.club!==club) return unavailable();
       const body=req.method==='POST'?await req.text():undefined;
       if (body && Buffer.byteLength(body)>16384) return unavailable(413);
+      if (url.pathname==='/mcp') {
+        if (req.method==='GET') setOperation('stream_probe');
+        else try {
+          const method=JSON.parse(body)?.method;
+          if (['initialize','notifications/initialized','tools/list','tools/call','ping',
+            'resources/list','resources/templates/list','prompts/list'].includes(method)) setOperation(method);
+        } catch { /* never log input */ }
+      }
       const headers={};
       for (const key of ['origin','content-type','authorization']) {
         if (req.headers.has(key)) headers[key]=req.headers.get(key);
@@ -182,14 +196,6 @@ export function createConnectSupervisor({read=control,spawn=fork,interval=1000,t
           resolve(response);
         });
         send(worker,{ticket,url:req.url,method:req.method,headers,body,identity,club,id:cfg.trainee,origin});
-      }).then(response=>{
-        if (response.status>=400 && url.pathname==='/mcp') {
-          let method;
-          try { method=JSON.parse(body)?.method; } catch { /* never log raw input */ }
-          const stage=['initialize','tools/list','tools/call','ping'].includes(method)?method:'other';
-          console.warn('BALY Connect MCP failure',stage,response.status);
-        }
-        return response;
       });
     } catch { return unavailable(); }
   }
