@@ -83,10 +83,15 @@ test('HTTPS loopback: test phone login, consent, PKCE, MCP and logout',async t=>
   config={version:1,enabled:true,trainee:id,generation:'fixture1'};
   const discovery=await call('/mcp',{jsonrpc:'2.0',method:'initialize',id:1});
   assert.equal(discovery.status,200);
+  for (const [method,key] of [['resources/list','resources'],['resources/templates/list','resourceTemplates'],['prompts/list','prompts']]) {
+    const probe=await call('/mcp',{jsonrpc:'2.0',method,id:4});
+    assert.deepEqual(probe.json().result,{[key]:[]});
+  }
   const catalog=await call('/mcp',{jsonrpc:'2.0',method:'tools/list',id:2});
   const definitions=(await catalog.json()).result.tools;
   assert.equal(definitions.length,3);
   for (const tool of definitions) {
+    assert.ok(tool.title);
     assert.deepEqual(tool.securitySchemes,[{type:'oauth2',scopes:['baly.read']}]);
     const denied=await call('/mcp',{jsonrpc:'2.0',method:'tools/call',id:3,params:{name:tool.name,arguments:{}}});
     assert.equal(denied.status,401);
