@@ -215,8 +215,8 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
   };
   return {
     supportsAtomicAccountIdentitySync: true,
-    async changeCalendarBooking(clubId, actorId, input) {
-      return commitCalendarBooking(pool, clubId, actorId, input, writeBookingState);
+    async changeCalendarBooking(clubId, actorId, input, expectedRevision) {
+      return commitCalendarBooking(pool, clubId, actorId, input, writeBookingState, expectedRevision);
     },
     async getCalendarSnapshot(clubId, sinceRevision) {
       const result = await pool.query(`SELECT state.revision,

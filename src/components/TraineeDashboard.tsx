@@ -839,6 +839,41 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
       showFeedback(`בקשת הביטול נשמרה לתאריך ${result.effectiveDate}. נשלחה הודעת התאמת גבייה למנהל; הגבייה ברווחית טרם שונתה.`);
     }catch(error){showFeedback(error instanceof Error ? error.message:'בקשת הביטול לא נשמרה.','error');}finally{setCancellingMember(null);}
   };
+  const [agentReview,setAgentReview]=useState<{change:string;plan?:string;month?:string}>();
+  useEffect(()=>{
+    const key=new URLSearchParams(window.location.search).get('agentReview');
+    if(!key || activeTab!=='membership')return;
+    let cancelled=false;
+    fetch('/api/connect-read',{method:'POST',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({action:'review',key})})
+      .then(response=>response.ok?response.json():Promise.reject())
+      .then(summary=>{if(!cancelled)setAgentReview(summary);})
+      .catch(()=>{if(!cancelled)setAgentReview({change:'INVALID'});});
+    return ()=>{cancelled=true;};
+  },[activeUser.id,activeTab]);
+  const agentPlan=membershipPlanConfigs.find(p=>p.id===agentReview?.plan);
+  const agentLabel=agentReview?.change==='CHANGE_PLAN' && agentPlan && canPurchasePlan(agentPlan,activeUser)
+    ? 'בחירת מסלול: '+agentPlan.label
+    : agentReview?.change==='FREEZE'?'הקפאת המנוי לחודש '+agentReview.month
+    : agentReview?.change==='ADD_MEMBER'?'הוספת בן משפחה והשלמת פרטיו'
+    : agentReview?.change==='CANCEL_PLAN'?'בקשת ביטול המנוי':null;
+  function continueAgentReview(apply:boolean) {
+    const url=new URL(window.location.href);
+    url.searchParams.delete('agentReview');
+    window.history.replaceState(window.history.state,'',url);
+    setAgentReview(undefined);
+    if(!apply || !agentLabel)return;
+    if(agentReview?.change==='ADD_MEMBER')onOpenSettings('family-add');
+    if(agentReview?.change==='FREEZE' && agentReview.month){
+      requestFamilyFreeze(activeUser.id);
+      setFreezeMonth(agentReview.month);
+    }
+    if(agentReview?.change==='CANCEL_PLAN')void requestMemberCancellation(activeUser.id);
+    if(agentReview?.change==='CHANGE_PLAN' && agentPlan){
+      setChatChoice(agentPlan.category==='PRIMARY'?'plans':'extras');
+      openMembershipCheckout(agentPlan.id as MembershipType,agentPlan.category==='PRIMARY'?'PRIMARY':'ADDON');
+    }
+  }
   const handleCancelAnnualMembership = ()=>void requestMemberCancellation(activeUser.id);
 
   const openMembershipCheckout = (membershipType: MembershipType, mode: 'PRIMARY' | 'ADDON') => {
@@ -2120,7 +2155,14 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
         )}
 
         {/* MEMBERSHIP MANAGEMENT & RIVHIT CHECKOUT */}
-        {activeTab === 'membership' && (
+        {activeTab==='membership' && agentReview && <section dir="rtl" className="space-y-4 rounded-2xl border border-amber-400 bg-slate-950 p-5 text-white">
+          <h2 className="text-xl font-bold text-amber-300">סיכום הבקשה מ־Dot · {activeUser.name}</h2>
+          <p>{agentLabel || 'הבקשה אינה זמינה. יש לפתוח קישור חדש בדפדפן שבו אושר החיבור.'}</p>
+          <p>טרם בוצע שינוי או חיוב. אם נדרש תשלום, הסכום הסופי וההנחות יוצגו לפני האישור באתר.</p>
+          {agentLabel && <button className="rounded-xl bg-amber-300 p-3 text-black" onClick={()=>continueAgentReview(true)}>המשך לפרטים ולאישור</button>}
+          <button className="p-3 underline" onClick={()=>continueAgentReview(false)}>חזרה ללא שינוי</button>
+        </section>}
+        {activeTab === 'membership' && !agentReview && (
           <StagingMembershipSurface selected={Boolean(selectedMembershipPurchase)} choice={chatChoice} onChoice={choice=>{setFamilyEditing(false);setChatChoice(choice);}} onClose={()=>onHome ? onHome():setActiveTab('home')} family={familyUsers.length>1}
             priority={!STAGING_CONVERSATION_ENABLED && <PendingCheckoutRecovery key={`${activeUser.id}-${checkoutReturn}`} userId={activeUser.id} />}>
             <RecurringMembershipNotice user={activeUser} plans={membershipPlanConfigs} />

@@ -45,7 +45,7 @@ async function loopback(t, env) {
   });
 }
 
-test('HTTPS loopback: test phone login, consent, PKCE, MCP and logout',async t=>{
+for(const actions of [false,true]) test('HTTPS loopback: test phone login, consent, PKCE, MCP and logout actions='+actions,async t=>{
   const phone='0500000000',id='synthetic';
   const user={id,role:'TRAINEE',phone,name:'Fixture',membershipType:'OPEN_GYM',personalTrainingRemaining:3};
   const payload={users:[user],sessions:[],openGymSessions:[
@@ -75,7 +75,7 @@ test('HTTPS loopback: test phone login, consent, PKCE, MCP and logout',async t=>
   const call=await loopback(t,env);
   const origin=env.BALY_MCP_ORIGIN;
   let config;
-  const supervisor=createConnectSupervisor({origin,read:async()=>JSON.stringify(config)});
+  const supervisor=createConnectSupervisor({origin,actions,read:async()=>JSON.stringify(config)});
   t.after(supervisor.close);
   env.connectHandler=supervisor.handle;
   assert.equal((await call('/mcp',{})).status,404);
@@ -89,10 +89,10 @@ test('HTTPS loopback: test phone login, consent, PKCE, MCP and logout',async t=>
   }
   const catalog=await call('/mcp',{jsonrpc:'2.0',method:'tools/list',id:2});
   const definitions=(await catalog.json()).result.tools;
-  assert.equal(definitions.length,3);
+  assert.equal(definitions.length,actions?7:3);
   for (const tool of definitions) {
     assert.ok(tool.title);
-    assert.deepEqual(tool.securitySchemes,[{type:'oauth2',scopes:['baly.read']}]);
+    assert.deepEqual(tool.securitySchemes,[{type:'oauth2',scopes:tool.name.startsWith('read_')?['baly.read']:['baly.read','baly.book']}]);
     const denied=await call('/mcp',{jsonrpc:'2.0',method:'tools/call',id:3,params:{name:tool.name,arguments:{}}});
     assert.equal(denied.status,401);
     assert.ok(denied.headers['www-authenticate'].includes(origin+'/.well-known/oauth-protected-resource/mcp'));
@@ -106,6 +106,7 @@ test('HTTPS loopback: test phone login, consent, PKCE, MCP and logout',async t=>
     redirect_uri:'https://chatgpt.com/connector_platform_oauth_redirect'};
   const params=new URLSearchParams({...client,response_type:'code',state:'test-state',scope:'baly.read',
     code_challenge_method:'S256',code_challenge:createHash('sha256').update(verifier).digest('base64url')});
+  if(actions) params.set('scope','baly.read baly.book');
   const begin=await call(new URL(issuer.authorization_endpoint).pathname+'?'+params);
   assert.equal(begin.status,303);
   const target=new URL(begin.headers.location);
@@ -118,6 +119,10 @@ test('HTTPS loopback: test phone login, consent, PKCE, MCP and logout',async t=>
   const login=await call('/api/auth/phone-login',{phone,otp:'1111'},{origin});
   assert.equal(login.status,200);
   const browser={origin,cookie:login.headers['set-cookie'][0].split(';')[0]};
+  if(actions){
+    assert.equal((await call('/api/connect-read',consent,browser)).status,404);
+    consent.booking=true;
+  }
   const approve=await call('/api/connect-read',consent,browser);
   assert.equal(approve.status,200);
   const next=new URL(approve.json().next);
@@ -134,7 +139,14 @@ test('HTTPS loopback: test phone login, consent, PKCE, MCP and logout',async t=>
   assert.equal((await rpc('initialize',{protocolVersion:'2025-06-18'})).status,200);
   assert.equal((await call('/mcp',{jsonrpc:'2.0',method:'notifications/initialized'},
     {Authorization:'Bearer '+token.access_token})).status,202);
-  assert.equal((await rpc('tools/list')).json().result.tools.length,3);
+  assert.equal((await rpc('tools/list')).json().result.tools.length,actions?7:3);
+  const draft=(await rpc('tools/call',{name:'prepare_membership_review',arguments:{change:'ADD_MEMBER'}})).json();
+  if(actions){
+    const link=new URL(JSON.parse(draft.result.content[0].text).url);
+    const review={action:'review',key:link.searchParams.get('agentReview')};
+    assert.equal((await call('/api/connect-read',review,{origin})).status,404);
+    assert.equal((await call('/api/connect-read',review,browser)).json().change,'ADD_MEMBER');
+  } else assert.ok(draft.error);
   const read=()=>rpc('tools/call',{name:'read_my_bookings',arguments:{}});
   const result=JSON.parse((await read()).json().result.content[0].text);
   assert.deepEqual(result.bookings,[{date:'2099-01-05',time:'18:00',kind:'OPEN_GYM',status:'REGISTERED'}]);
