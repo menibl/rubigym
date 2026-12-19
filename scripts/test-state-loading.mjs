@@ -51,6 +51,16 @@ try {
   await store.putClubState(clubId, payload, 0);
   for (const user of [manager, trainee]) await store.upsertAccount({ clubId, userId: user.id,
     username: user.username, role: user.role, passwordHash: 'fixture-disabled', profile: user });
+  const remote=(agent,remove=false)=>store.updateRemotePermission(clubId,trainee.id,agent,manager.id,remove);
+  assert.equal(await store.updateRemotePermission(clubId,trainee.id,'claude',trainee.id,false),undefined);
+  const [claude,dot]=await Promise.all([remote('claude'),remote('dot')]);
+  assert.notEqual(claude.link,dot.link);
+  assert.equal((await store.remotePermissions(clubId,trainee.id)).length,2);
+  assert.equal(await remote('claude'),undefined);
+  await remote('claude',true);
+  assert.equal(await store.remoteLink(clubId,claude.link),undefined);
+  assert.equal((await store.remoteLink(clubId,dot.link)).trainee,trainee.id);
+  await remote('dot',true);
   const setAccess = (rev,id,actor=manager.id) => store.setConnectAccess(clubId,'switch01',rev,id,actor);
   assert.equal((await store.getConnectAccess(clubId)).revision,0);
   assert.equal(await setAccess(0,manager.id),undefined);

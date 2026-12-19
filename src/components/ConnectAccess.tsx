@@ -12,6 +12,22 @@ export function ConnectAccess({users}:{users:User[]}) {
   const candidates = users.filter(u=>u.role===UserRole.TRAINEE && !u.registrationIncomplete);
   const current = candidates.find(u=>u.id===access?.trainee);
   const selected = candidates.find(u=>u.id===choice);
+  const [links,setLinks]=useState<{agent:string;link:string}[]>();
+  const [remoteId,setRemoteId]=useState('');
+  async function remote(action='list',agent=''){
+    const choice=remoteId,selected=candidates.find(u=>u.id===choice);
+    if(!choice||busy||!selected) return;
+    if(action!=='list'&&!window.confirm(label(selected)+' · '+agent+' · '+(action==='enable'?'אישור קריאה בלבד':'ניתוק'))) return;
+    setBusy(true);
+    setLinks(undefined);
+    try{
+      const res=await fetch('/api/admin/remote-agents',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action,agent,trainee:choice})});
+      if(!res.ok) throw Error();
+      setLinks(await res.json());
+    }catch{window.alert('הפיילוט לא זמין או שההרשאה השתנתה. יש לרענן.');}
+    finally{setBusy(false);}
+  }
 
   async function sync(trainee?:string|null,booking=false) {
     if (busy) return;
@@ -30,6 +46,7 @@ export function ConnectAccess({users}:{users:User[]}) {
       const data=await response.json();
       if (typeof data?.managed!=='boolean') throw new Error();
       setAccess(data);
+      setLinks(undefined);
       choose(data.trainee || '');
     } catch {
       setAccess(undefined);
@@ -53,7 +70,7 @@ export function ConnectAccess({users}:{users:User[]}) {
             {access.booking?'חזרה לקריאה בלבד':'הפעלת רישום וביטול אימונים'}</button>
         </>}
         <select aria-label="בחירת חשבון מתאמן לחיבור AI" disabled={busy} value={choice}
-          onChange={e=>choose(e.target.value)} className="w-full min-w-0 rounded-xl bg-slate-800 p-3 text-white">
+          onChange={e=>{setLinks(undefined);choose(e.target.value);}} className="w-full min-w-0 rounded-xl bg-slate-800 p-3 text-white">
           <option value="">בחירת מתאמן</option>
           {candidates.map(u=><option key={u.id} value={u.id}>{label(u)}</option>)}
         </select>
@@ -63,6 +80,23 @@ export function ConnectAccess({users}:{users:User[]}) {
         {access.trainee && <button type="button" disabled={busy} onClick={()=>sync(null)}
           className="rounded-xl border border-red-400 p-3 text-red-200">השבתה וניתוק</button>}
       </>}
+      <details className="border-t pt-3"><summary>פיילוט נפרד · חיבורים מרחוק לקריאה בלבד</summary>
+        <select disabled={busy} value={remoteId} aria-label="מתאמן לחיבור מרחוק" className="my-2 w-full bg-slate-800 p-2"
+          onChange={e=>{setLinks(undefined);setRemoteId(e.target.value);}}>
+          <option value="">בחירת מתאמן</option>
+          {candidates.map(u=><option key={u.id} value={u.id}>{label(u)}</option>)}
+        </select>
+        <button type="button" disabled={busy||!remoteId} onClick={()=>remote()}>טעינת חיבורים</button>
+        {links && ['claude','dot'].map(agent=>{
+          const row=links.find(x=>x.agent===agent);
+          return <div key={agent} className="py-3">
+            <button type="button" disabled={busy} className="text-amber-300" onClick={()=>remote(row?'remove':'enable',agent)}>
+              {agent} · {row?'ניתוק':'יצירת קישור אישי'}</button>
+            {row && <input readOnly dir="ltr" className="w-full bg-slate-800 p-2" onFocus={e=>e.target.select()}
+              value={window.location.origin+'/agents/'+row.link+'/mcp'}/>}
+          </div>;
+        })}
+      </details>
       <button type="button" disabled={busy} onClick={()=>sync()} className="underline">רענון מצב</button>
     </div>
   </details>;
