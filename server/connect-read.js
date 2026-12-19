@@ -110,8 +110,18 @@ export function createReadConnection(clock=Date.now) {
             !verifier || !/^[\w.~\-]{43,128}$/.test(verifier) || !grant?.code ||
             binding!==context || clock()>=grant.until || grant.code!==hash(p.get('code')||'') ||
             grant.challenge!==hash(verifier)) return json({error:'invalid_grant'},400);
+        // Check the original session again after the browser redirect. A second
+        // exchange, disconnect or new consent may win while these reads await.
+        const authorized=grant;
+        const session=await env.STATE_STORE.getSession(authorized.session);
+        const account=await env.STATE_STORE.getAccount(club,id);
+        if (grant!==authorized || clock()>=authorized.until || session?.club_id!==club ||
+            session.user_id!==id || account?.role!=='TRAINEE' || account.user_id!==id) {
+          if (grant===authorized) grant=undefined;
+          return json({error:'invalid_grant'},400);
+        }
         const token=nonce();
-        grant={session:grant.session,token:hash(token),until:clock()+900000,calls:0,reset:0};
+        grant={session:authorized.session,token:hash(token),until:clock()+900000,calls:0,reset:0};
         return json({access_token:token,token_type:'Bearer',expires_in:900,scope});
       }
       if (path!=='/mcp') return denied();

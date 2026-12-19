@@ -61,6 +61,10 @@ test('private MCP: real session route and PKCE with synthetic data only',async()
   assert.equal((await rpc('initialize')).status,200);
   sessions.clear();
   assert.equal((await rpc('tools/call','read_my_bookings')).status,401);
+  request=new URL((await auth()).headers.get('location')).searchParams.get('request');
+  next=new URL((await (await consent('approve')).json()).next);
+  sessions.clear();
+  assert.equal((await token()).status,400);
   assert.deepEqual(payload,before);
 });
 

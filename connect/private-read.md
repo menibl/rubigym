@@ -5,7 +5,12 @@ The GitHub Pages staging site cannot run this server. Use a single isolated Node
 test host with a synthetic club, outbound providers disabled and no production database or cookies.
 Do not publish the No Auth plugin or reuse its configuration.
 
-1. Run `node --test server/connect-read.test.js server/connect-pilot.test.js`.
+1. Run `node --test server/connect-https.test.js server/connect-read.test.js server/connect-pilot.test.js`.
+   The HTTPS test starts and closes a loopback-only TLS listener, pins an ephemeral test
+   certificate to that client, simulates SMS in memory and never follows the ChatGPT redirect.
+   It checks authorization and simultaneous code exchanges through the worker HTTP routes,
+   not the public proxy, real ChatGPT client, interactive browser or a deployed database.
+   Never enable the fixed test SMS code on an internet-facing host.
 2. On the isolated worker only set BALY_MCP_MODE to private-read, BALY_MCP_ORIGIN to the
    exact HTTPS application origin (no trailing slash), CLUB_ID to the synthetic club and
    BALY_CONNECT_TRAINEE_ID to one verified synthetic trainee ID. Never use a display name.
