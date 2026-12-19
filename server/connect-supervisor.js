@@ -1,3 +1,4 @@
+import {actionPilot} from './connect-actions.js';
 import {fork} from 'node:child_process';
 import {readFile} from 'node:fs/promises';
 import {readTool} from './connect-read.js';
@@ -23,7 +24,7 @@ export function parseSwitch(raw) {
   return null;
 }
 
-export function createConnectSupervisor({read=control,spawn=fork,interval=1000,timeout=8000,
+export function createConnectSupervisor({read=control,spawn=fork,interval=1000,timeout=8000,actions=false,
   origin='https://balywellness.com'}={}) {
   let active, failed, polling, sequence=0;
   const pending=new Map();
@@ -98,10 +99,11 @@ export function createConnectSupervisor({read=control,spawn=fork,interval=1000,t
     const worker={child,id,club,generation:cfg.generation,timer:setInterval(refresh,interval,store,club)};
     worker.timer.unref();
     active=worker;
+    if(actions) worker.pilot=actionPilot({store,club,id,origin,live:()=>active===worker});
     for (const event of ['error','exit','disconnect']) child.once(event,()=>stop(worker,true));
 
     // Only narrow, fixed operations for the configured club and trainee.
-    async function lookup({operation,session,name}) {
+    async function lookup({operation,session,name,args}) {
       if (operation==='account') {
         const account=await store.getAccount(club,id);
         return account?.user_id===id && account.role==='TRAINEE'?{user_id:id,role:'TRAINEE'}:null;
@@ -110,6 +112,11 @@ export function createConnectSupervisor({read=control,spawn=fork,interval=1000,t
       const row=await store.getSession(session);
       if (row?.club_id!==club || row.user_id!==id || worker!==active) return null;
       if (operation==='session') return {club_id:club,user_id:id};
+      if (operation==='action' && worker.pilot) {
+        await refresh(store,club);
+        if (active!==worker) return null;
+        return worker.pilot.run(name,args,session);
+      }
       if (operation==='projection') return readTool(store,club,id,name,Date.now());
       return null;
     }
@@ -181,6 +188,13 @@ export function createConnectSupervisor({read=control,spawn=fork,interval=1000,t
         }
         identity={account:{role:'TRAINEE',user_id:cfg.trainee},
           session:{club_id:club,user_id:cfg.trainee,tokenHash:who.session.tokenHash}};
+        if (actions && headers['content-type']==='application/json') {
+          const review=JSON.parse(body);
+          if (review?.action==='review') {
+            const summary=active?.pilot?.review(review.key,who.session.tokenHash);
+            return summary?Response.json(summary,{headers:{'Cache-Control':'private, no-store'}}):unavailable(404);
+          }
+        }
       } else if (req.headers.has('cookie')) headers.cookie='present';
       const latest=await refresh(env.STATE_STORE,club);
       if (latest?.generation!==cfg.generation || latest.trainee!==cfg.trainee ||
@@ -195,7 +209,7 @@ export function createConnectSupervisor({read=control,spawn=fork,interval=1000,t
           clearTimeout(timer);
           resolve(response);
         });
-        send(worker,{ticket,url:req.url,method:req.method,headers,body,identity,club,id:cfg.trainee,origin});
+        send(worker,{ticket,url:req.url,method:req.method,headers,body,identity,club,id:cfg.trainee,origin,actions});
       });
     } catch { return unavailable(); }
   }
