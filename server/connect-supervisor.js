@@ -8,6 +8,8 @@ const control=()=>readFile('/run/gymflow-controls/connect.json','utf8');
 export function parseSwitch(raw) {
   try {
     const cfg=JSON.parse(raw);
+    if (raw.length<=512 && cfg?.version===2 && cfg.enabled===true && cfg.trainee==='' &&
+        typeof cfg.generation==='string' && /^[\w-]{6,64}$/.test(cfg.generation)) return cfg;
     if (raw.length<=512 && cfg?.version===1 && cfg.enabled===true &&
         typeof cfg.trainee==='string' && /^[\w-]{1,120}$/.test(cfg.trainee) &&
         typeof cfg.generation==='string' && /^[\w-]{6,64}$/.test(cfg.generation)) return cfg;
@@ -32,10 +34,44 @@ export function createConnectSupervisor({read=control,spawn=fork,interval=1000,t
     if (!instance.child.killed) instance.child.kill('SIGKILL');
   }
 
-  function refresh() {
+  async function manage(req,store,club,getIdentity) {
+    const reply=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
+    const who=await getIdentity();
+    if (who?.account?.role!=='MANAGER' || who.session.club_id!==club ||
+        who.session.user_id!==who.account.user_id) return unavailable(403);
+    let cfg;
+    try { cfg=parseSwitch(await read()); } catch { cfg=null; }
+    if (cfg?.version!==2) return reply({managed:false});
+    const generation=cfg.generation;
+    let row;
+    if (req.method==='POST') {
+      if (req.headers.get('origin')!==origin || req.headers.get('content-type')!=='application/json')
+        return unavailable(403);
+      const input=await req.json().catch(()=>null);
+      if (!Number.isSafeInteger(input?.revision) || input.revision<0 || input.generation!==generation ||
+          (input.trainee!==null && (typeof input.trainee!=='string'|| !/^[\w-]{1,120}$/.test(input.trainee))))
+        return unavailable(400);
+      row=await store.setConnectAccess(club,generation,input.revision,input.trainee,who.account.user_id);
+      if (!row) return unavailable(409);
+      stop(active);
+      await polling;
+      if (parseSwitch(await read())?.generation!==generation) return unavailable(409);
+    } else row=await store.getConnectAccess(club);
+    return reply({managed:true,generation,revision:row.revision,
+      trainee:row.generation===generation?row.trainee:null});
+  }
+
+  function refresh(store,club) {
     if (!polling) polling=(async()=>{
       let cfg;
-      try { cfg=parseSwitch(await read()); } catch { cfg=null; }
+      try {
+        cfg=parseSwitch(await read());
+        if (cfg?.version===2) {
+          const row=await store.getConnectAccess(club);
+          cfg=row.generation===cfg.generation && row.trainee
+            ? {trainee:row.trainee,generation:cfg.generation+':'+row.revision} : null;
+        }
+      } catch { cfg=null; }
       if (active && (active.generation!==cfg?.generation || active.id!==cfg?.trainee)) stop(active);
       return cfg;
     })().finally(()=>{polling=undefined;});
@@ -53,7 +89,7 @@ export function createConnectSupervisor({read=control,spawn=fork,interval=1000,t
       env:{NODE_ENV:'production'},execArgv:['--max-old-space-size=64'],stdio:['ignore','ignore','ignore','ipc']
     });
     const id=cfg.trainee;
-    const worker={child,id,club,generation:cfg.generation,timer:setInterval(refresh,interval)};
+    const worker={child,id,club,generation:cfg.generation,timer:setInterval(refresh,interval,store,club)};
     worker.timer.unref();
     active=worker;
     for (const event of ['error','exit','disconnect']) child.once(event,()=>stop(worker,true));
@@ -80,7 +116,7 @@ export function createConnectSupervisor({read=control,spawn=fork,interval=1000,t
           send(worker,{query:message.query,value});
           return;
         }
-        await refresh();
+        await refresh(store,club);
         if (active!==worker) return;
         const {ticket,status,body,headers}=message;
         pending.get(ticket)?.(new Response(body||null,{status,headers}));
@@ -93,10 +129,11 @@ export function createConnectSupervisor({read=control,spawn=fork,interval=1000,t
     try {
       const url=new URL(req.url);
       if (url.origin!==origin || !['GET','POST'].includes(req.method)) return unavailable(404);
-      const cfg=await refresh();
+      const club=env.CLUB_ID||'baly-wellness';
+      if (url.pathname==='/api/admin/connect-access') return await manage(req,env.STATE_STORE,club,getIdentity);
+      const cfg=await refresh(env.STATE_STORE,club);
       if (!cfg) return unavailable(404);
       if (failed===cfg.generation || pending.size>=8) return unavailable();
-      const club=env.CLUB_ID||'baly-wellness';
       if (active && active.club!==club) return unavailable();
       const body=req.method==='POST'?await req.text():undefined;
       if (body && Buffer.byteLength(body)>16384) return unavailable(413);
@@ -113,7 +150,7 @@ export function createConnectSupervisor({read=control,spawn=fork,interval=1000,t
         identity={account:{role:'TRAINEE',user_id:cfg.trainee},
           session:{club_id:club,user_id:cfg.trainee,tokenHash:who.session.tokenHash}};
       } else if (req.headers.has('cookie')) headers.cookie='present';
-      const latest=await refresh();
+      const latest=await refresh(env.STATE_STORE,club);
       if (latest?.generation!==cfg.generation || latest.trainee!==cfg.trainee ||
           failed===cfg.generation || pending.size>=8) return unavailable();
       const worker=active||start(cfg,env.STATE_STORE,club);

@@ -14,7 +14,13 @@ and uses IPC for session checks and projected read-only results. Single app repl
    Never enable the fixed test SMS code on an internet-facing host.
 2. Run `node --test server/connect-supervisor.test.js` for crash, timeout and kill-switch tests.
    After approved promotion verify the current operator wrapper is installed and the
-   read-only controls mount exists. A trusted operator must pin the verified internal
+   read-only controls mount exists. For manager selection, after separate operator approval
+   run `sudo /usr/local/sbin/gymflow-ops enable-managed-connect`. Each invocation begins
+   a new generation **with no access**. In Club management > Trainees > BALY Connect,
+   verify the name and username and confirm one account. Personal consent is still required.
+   Replacement and disable discard the worker and grants. Emergency disable overrides the UI.
+   The static Pages demo does not have a database or live controls.
+   Alternatively, for legacy fixed mode only, a trusted operator must pin the verified internal
    trainee ID in the root-owned production.conf (BALY_CONNECT_TRAINEE_ID), never a name.
    The worker stays off until separate approval for `sudo /usr/local/sbin/gymflow-ops enable-connect`.
    Only https://balywellness.com is accepted. The first matching request starts the child.
