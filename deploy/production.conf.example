@@ -1,6 +1,8 @@
 # Root-owned production deployment settings: /etc/gymflow/production.conf
 PRODUCTION_GIT_URL=https://github.com/menibl/rubigym.git
 PRODUCTION_BRANCH=main
+# Optional, operator-verified immutable pilot ID. Does not itself start the worker.
+# BALY_CONNECT_TRAINEE_ID=
 PRODUCTION_HEALTH_URL=https://gym.example.com/healthz
 PRODUCTION_ENV_FILE=/etc/gymflow/production.env
 PRODUCTION_MIRROR=/opt/gymflow/repository.git

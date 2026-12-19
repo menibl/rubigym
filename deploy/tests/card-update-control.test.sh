@@ -30,3 +30,23 @@ fi
 [[ $(cat "${fixture}/original.json") == '{"version":1,"enabled":false,"acceptProviderRetryRisk":false}' ]]
 [[ ${function_source} != *'.env'* && ${function_source} != *'docker'* && ${function_source} != *'restart-app)'* ]]
 echo 'Card-update non-secret operator controls passed; no real root/provider operations.'
+
+connect_source=$(awk '/^write_connect_control\(\)/ {capture=1} capture {print} capture && /^}$/ {exit}' "${ROOT_DIR}/deploy/scripts/gymflow-ops")
+[[ -n ${connect_source} ]]
+eval "${connect_source}"
+controls="${fixture}/connect-controls"
+unset BALY_CONNECT_TRAINEE_ID
+if write_connect_control true "${controls}"; then exit 1; fi
+BALY_CONNECT_TRAINEE_ID='unsafe/id'
+if write_connect_control true "${controls}"; then exit 1; fi
+BALY_CONNECT_TRAINEE_ID='test-trainee'
+write_connect_control true "${controls}"
+first=$(cat "${controls}/connect.json")
+[[ ${first} == *'"enabled":true,"trainee":"test-trainee"'* ]]
+write_connect_control true "${controls}"
+[[ $(cat "${controls}/connect.json") != "${first}" ]]
+unset BALY_CONNECT_TRAINEE_ID
+write_connect_control false "${controls}"
+[[ $(cat "${controls}/connect.json") == *'"enabled":false,"trainee":""'* ]]
+[[ ! -e ${controls}/card-update.json ]]
+echo 'Connect operator controls passed.'

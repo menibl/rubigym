@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { createConnectSupervisor } from './connect-supervisor.js';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +20,7 @@ const port = Number(process.env.PORT || 8080);
 const maxBodyBytes = Number(process.env.MAX_REQUEST_BODY_BYTES || 16_777_216);
 const databaseStore = await createDatabaseStore(process.env.DATABASE_URL, process.env.DATABASE_SSL);
 const applicationEnv = await cardUpdateRuntimeEnv(process.env);
+const connect = createConnectSupervisor();
 await ensureInitialManager(databaseStore, process.env);
 startPushReminderScheduler(databaseStore, process.env);
 startRecurringReconciliation(databaseStore, process.env, inspectRecurringCheckout);
@@ -120,7 +122,7 @@ const server = createServer(async (incoming, outgoing) => {
       body,
       duplex: body ? 'half' : undefined,
     });
-    const response = await worker.fetch(request, { ...applicationEnv, ASSETS: assets, STATE_STORE: databaseStore });
+    const response = await worker.fetch(request, { ...applicationEnv, connectHandler:connect.handle, ASSETS: assets, STATE_STORE: databaseStore });
     const headers = Object.fromEntries(response.headers.entries());
     Object.assign(headers, securityHeaders);
     outgoing.writeHead(response.status, headers);
