@@ -5,6 +5,12 @@ import {readTool} from './connect-read.js';
 const unavailable=(status=503)=>new Response(null,{status,headers:{'Cache-Control':'no-store'}});
 const control=()=>readFile('/run/gymflow-controls/connect.json','utf8');
 
+const reasons=new Set(('duplicate client redirect resource response_type scope pkce_method challenge state state_size '+
+  'grant_type missing_verifier verifier_format no_live_code binding expired code_mismatch pkce_mismatch '+
+  'await_consent revoked pending no_pending invalid_or_expired_request cancelled approved_redirect issued '+
+  'session_or_account_changed content_type cookie_or_origin wrong_account no_session unavailable').split(' '));
+const stages=new Map([['/connect/authorize','authorize'],['/api/connect-read','consent'],['/connect/token','token']]);
+
 export function parseSwitch(raw) {
   try {
     const cfg=JSON.parse(raw);
@@ -119,20 +125,29 @@ export function createConnectSupervisor({read=control,spawn=fork,interval=1000,t
         await refresh(store,club);
         if (active!==worker) return;
         const {ticket,status,body,headers}=message;
-        pending.get(ticket)?.(new Response(body||null,{status,headers}));
+        pending.get(ticket)?.(new Response(body||null,{status,headers}),message.reason);
       } catch { stop(worker,true); }
     });
     return worker;
   }
 
   async function handle(req,env,getIdentity) {
+    const stage=stages.get(new URL(req.url).pathname);
+    let reason;
+    const response=await dispatch(req,env,getIdentity,value=>{reason=value;});
+    if (stage) console.info('BALY Connect auth',new Date().toISOString(),stage,response.status,
+      reasons.has(reason)?reason:'unclassified');
+    return response;
+  }
+
+  async function dispatch(req,env,getIdentity,trace) {
     try {
       const url=new URL(req.url);
       if (url.origin!==origin || !['GET','POST'].includes(req.method)) return unavailable(404);
       const club=env.CLUB_ID||'baly-wellness';
       if (url.pathname==='/api/admin/connect-access') return await manage(req,env.STATE_STORE,club,getIdentity);
       const cfg=await refresh(env.STATE_STORE,club);
-      if (!cfg) return unavailable(404);
+      if (!cfg) { trace('unavailable'); return unavailable(404); }
       if (failed===cfg.generation || pending.size>=8) return unavailable();
       if (active && active.club!==club) return unavailable();
       const body=req.method==='POST'?await req.text():undefined;
@@ -146,7 +161,10 @@ export function createConnectSupervisor({read=control,spawn=fork,interval=1000,t
         if (headers.origin!==origin || req.method!=='POST') return unavailable(404);
         const who=await getIdentity();
         if (who?.account?.role!=='TRAINEE' || who.account.user_id!==cfg.trainee ||
-            who.session.club_id!==club || who.session.user_id!==cfg.trainee) return unavailable(404);
+            who.session.club_id!==club || who.session.user_id!==cfg.trainee) {
+          trace(who?'wrong_account':'no_session');
+          return unavailable(404);
+        }
         identity={account:{role:'TRAINEE',user_id:cfg.trainee},
           session:{club_id:club,user_id:cfg.trainee,tokenHash:who.session.tokenHash}};
       } else if (req.headers.has('cookie')) headers.cookie='present';
@@ -157,7 +175,8 @@ export function createConnectSupervisor({read=control,spawn=fork,interval=1000,t
       const ticket=++sequence;
       return new Promise(resolve=>{
         const timer=setTimeout(()=>stop(worker,true),timeout);
-        pending.set(ticket,response=>{
+        pending.set(ticket,(response,reason)=>{
+          trace(reason);
           pending.delete(ticket);
           clearTimeout(timer);
           resolve(response);

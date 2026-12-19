@@ -64,6 +64,7 @@ export function createReadConnection(clock=Date.now) {
   return async function handle(req,env,identity) {
     try {
       const url=new URL(req.url), path=url.pathname;
+      const report=(reason,response)=>{ env.traceReason?.(reason); return response; };
       const id=env.BALY_CONNECT_TRAINEE_ID, club=env.CLUB_ID || 'baly-wellness';
       const issuer=env.BALY_MCP_ORIGIN;
       if (env.BALY_MCP_MODE!=='private-read' || !validId(id) ||
@@ -83,14 +84,20 @@ export function createReadConnection(clock=Date.now) {
           grant_types_supported:['authorization_code'],code_challenge_methods_supported:['S256'],token_endpoint_auth_methods_supported:['none']});
       if (req.method==='GET' && path==='/connect/authorize') {
         const p=url.searchParams, challenge=p.get('code_challenge'), state=p.get('state');
-        if (!unique(p) || p.get('client_id')!==client || p.get('redirect_uri')!==redirect ||
-            p.get('resource')!==resource || p.get('response_type')!=='code' || p.get('scope')!==scope ||
-            p.get('code_challenge_method')!=='S256' || !/^[\w-]{43}$/.test(challenge) ||
-            !state || state.length>1024) return invalid();
+        if (!unique(p)) return report('duplicate',invalid());
+        if (p.get('client_id')!==client) return report('client',invalid());
+        if (p.get('redirect_uri')!==redirect) return report('redirect',invalid());
+        if (p.get('resource')!==resource) return report('resource',invalid());
+        if (p.get('response_type')!=='code') return report('response_type',invalid());
+        if (p.get('scope')!==scope) return report('scope',invalid());
+        if (p.get('code_challenge_method')!=='S256') return report('pkce_method',invalid());
+        if (!/^[\w-]{43}$/.test(challenge)) return report('challenge',invalid());
+        if (!state) return report('state',invalid());
+        if (state.length>1024) return report('state_size',invalid());
         if (pending.size>=100) return json({error:'temporarily_unavailable'},429);
         const key=nonce();
         pending.set(key,{challenge,state,until:now+300000});
-        return move(issuer+'/?connect=agent&request='+key);
+        return report('await_consent',move(issuer+'/?connect=agent&request='+key));
       }
       if (req.method!=='POST') return json({},405,{Allow:'POST'});
       if (Number(req.headers.get('content-length'))>16384) return json({},413);
@@ -100,11 +107,11 @@ export function createReadConnection(clock=Date.now) {
         if (who?.account?.role!=='TRAINEE' || who.account.user_id!==id ||
             who.session.club_id!==club || who.session.user_id!==id || !who.session.tokenHash) return denied();
         const body=await req.json();
-        if (body.userId!==id || binding!==context) return denied();
+        if (body.userId!==id || binding!==context) return report('wrong_account',denied());
         const item=pending.get(body.request);
-        if (body.action==='revoke') { grant=undefined; pending.clear(); return json({active:false}); }
-        if (body.action==='status') return json({active:!!grant,pending:!!item});
-        if (!item || item.until<=clock() || !['approve','cancel'].includes(body.action)) return invalid();
+        if (body.action==='revoke') { grant=undefined; pending.clear(); return report('revoked',json({active:false})); }
+        if (body.action==='status') return report(item?'pending':'no_pending',json({active:!!grant,pending:!!item}));
+        if (!item || item.until<=clock() || !['approve','cancel'].includes(body.action)) return report('invalid_or_expired_request',invalid());
         pending.delete(body.request);
         const next=new URL(redirect);
         next.searchParams.set('state',item.state);
@@ -115,17 +122,24 @@ export function createReadConnection(clock=Date.now) {
           grant={session:who.session.tokenHash,challenge:item.challenge,code:hash(code),until:clock()+60000};
           next.searchParams.set('code',code);
         }
-        return json({next:next.href});
+        return report(body.action==='cancel'?'cancelled':'approved_redirect',json({next:next.href}));
       }
-      if (req.headers.has('cookie') || (req.headers.has('origin') && req.headers.get('origin')!=='https://chatgpt.com')) return denied();
+      if (req.headers.has('cookie') || (req.headers.has('origin') && req.headers.get('origin')!=='https://chatgpt.com')) return report('cookie_or_origin',denied());
       if (path==='/connect/token') {
-        if (type!=='application/x-www-form-urlencoded') return invalid();
+        if (type!=='application/x-www-form-urlencoded') return report('content_type',invalid());
         const p=new URLSearchParams(await req.text()), verifier=p.get('code_verifier');
-        if (!unique(p) || p.get('client_id')!==client || p.get('grant_type')!=='authorization_code' ||
-            p.get('resource')!==resource || p.get('redirect_uri')!==redirect ||
-            !verifier || !/^[\w.~\-]{43,128}$/.test(verifier) || !grant?.code ||
-            binding!==context || clock()>=grant.until || grant.code!==hash(p.get('code')||'') ||
-            grant.challenge!==hash(verifier)) return json({error:'invalid_grant'},400);
+        if (!unique(p)) return report('duplicate',json({error:'invalid_grant'},400));
+        if (p.get('client_id')!==client) return report('client',json({error:'invalid_grant'},400));
+        if (p.get('grant_type')!=='authorization_code') return report('grant_type',json({error:'invalid_grant'},400));
+        if (p.get('resource')!==resource) return report('resource',json({error:'invalid_grant'},400));
+        if (p.get('redirect_uri')!==redirect) return report('redirect',json({error:'invalid_grant'},400));
+        if (!verifier) return report('missing_verifier',json({error:'invalid_grant'},400));
+        if (!/^[\w.~\-]{43,128}$/.test(verifier)) return report('verifier_format',json({error:'invalid_grant'},400));
+        if (!grant?.code) return report('no_live_code',json({error:'invalid_grant'},400));
+        if (binding!==context) return report('binding',json({error:'invalid_grant'},400));
+        if (clock()>=grant.until) return report('expired',json({error:'invalid_grant'},400));
+        if (grant.code!==hash(p.get('code')||'')) return report('code_mismatch',json({error:'invalid_grant'},400));
+        if (grant.challenge!==hash(verifier)) return report('pkce_mismatch',json({error:'invalid_grant'},400));
         // Check the original session again after the browser redirect. A second
         // exchange, disconnect or new consent may win while these reads await.
         const authorized=grant;
@@ -134,11 +148,11 @@ export function createReadConnection(clock=Date.now) {
         if (grant!==authorized || clock()>=authorized.until || session?.club_id!==club ||
             session.user_id!==id || account?.role!=='TRAINEE' || account.user_id!==id) {
           if (grant===authorized) grant=undefined;
-          return json({error:'invalid_grant'},400);
+          return report('session_or_account_changed',json({error:'invalid_grant'},400));
         }
         const token=nonce();
         grant={session:authorized.session,token:hash(token),until:clock()+900000,calls:0,reset:0};
-        return json({access_token:token,token_type:'Bearer',expires_in:900,scope});
+        return report('issued',json({access_token:token,token_type:'Bearer',expires_in:900,scope}));
       }
       if (path!=='/mcp') return denied();
       const challenge=()=>json({error:'invalid_token'},401,{
