@@ -82,8 +82,16 @@ test('HTTPS loopback: test phone login, consent, PKCE, MCP and logout',async t=>
   assert.equal(supervisor.running(),false);
   config={version:1,enabled:true,trainee:id,generation:'fixture1'};
   const discovery=await call('/mcp',{jsonrpc:'2.0',method:'initialize',id:1});
-  assert.equal(discovery.status,401);
-  assert.ok(discovery.headers['www-authenticate'].includes(origin+'/.well-known/oauth-protected-resource/mcp'));
+  assert.equal(discovery.status,200);
+  const catalog=await call('/mcp',{jsonrpc:'2.0',method:'tools/list',id:2});
+  const definitions=(await catalog.json()).result.tools;
+  assert.equal(definitions.length,3);
+  for (const tool of definitions) {
+    assert.deepEqual(tool.securitySchemes,[{type:'oauth2',scopes:['baly.read']}]);
+    const denied=await call('/mcp',{jsonrpc:'2.0',method:'tools/call',id:3,params:{name:tool.name,arguments:{}}});
+    assert.equal(denied.status,401);
+    assert.ok(denied.headers['www-authenticate'].includes(origin+'/.well-known/oauth-protected-resource/mcp'));
+  }
   const meta=(await call('/.well-known/oauth-protected-resource/mcp')).json();
   assert.equal(meta.resource,origin+'/mcp');
   const issuer=(await call('/.well-known/oauth-authorization-server')).json();
