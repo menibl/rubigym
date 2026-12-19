@@ -66,6 +66,7 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
       changed_by text NOT NULL,
       changed_at timestamptz NOT NULL DEFAULT now()
     );
+    ALTER TABLE connect_access ADD COLUMN IF NOT EXISTS booking_revision integer;
     CREATE TABLE IF NOT EXISTS club_state (
       club_id text PRIMARY KEY,
       payload jsonb NOT NULL,
@@ -451,12 +452,13 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
       return result.rows;
     },
     async getConnectAccess(club) {
-      const {rows} = await pool.query(`SELECT c.generation,c.revision,a.user_id AS trainee
+      const {rows} = await pool.query(`SELECT c.generation,c.revision,a.user_id AS trainee,
+        c.booking_revision=c.revision AS booking
         FROM connect_access c LEFT JOIN auth_accounts a ON a.club_id=c.club_id
         AND a.user_id=c.trainee AND a.role='TRAINEE' WHERE c.club_id=$1`, [club]);
       return rows[0] || {revision:0,trainee:null};
     },
-    async setConnectAccess(club,generation,revision,trainee,manager) {
+    async setConnectAccess(club,generation,revision,trainee,manager,booking=false) {
       const {rows} = await pool.query(`INSERT INTO connect_access
         (club_id,generation,revision,trainee,changed_by)
         SELECT $1,$2,1,$4,$5 WHERE
@@ -469,9 +471,11 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
               AND COALESCE(u->>'registrationIncomplete','false')='false'))
           AND ($3::integer=0 OR EXISTS (SELECT 1 FROM connect_access WHERE club_id=$1 AND revision=$3))
         ON CONFLICT (club_id) DO UPDATE SET generation=$2,revision=connect_access.revision+1,
-          trainee=$4,changed_by=$5,changed_at=now()
-        WHERE connect_access.revision=$3 RETURNING revision,trainee,generation`,
-        [club,generation,revision,trainee,manager]);
+          trainee=$4,changed_by=$5,changed_at=now(),
+          booking_revision=CASE WHEN $6 THEN connect_access.revision+1 END
+        WHERE connect_access.revision=$3 AND (NOT $6 OR connect_access.trainee=$4 AND connect_access.generation=$2)
+        RETURNING revision,trainee,generation,booking_revision=revision AS booking`,
+        [club,generation,revision,trainee,manager,booking]);
       return rows[0];
     },
     async getAccount(clubId, userId) {

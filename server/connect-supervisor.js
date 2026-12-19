@@ -24,7 +24,7 @@ export function parseSwitch(raw) {
   return null;
 }
 
-export function createConnectSupervisor({read=control,spawn=fork,interval=1000,timeout=8000,actions=false,
+export function createConnectSupervisor({read=control,spawn=fork,interval=1000,timeout=8000,
   origin='https://balywellness.com'}={}) {
   let active, failed, polling, sequence=0;
   const pending=new Map();
@@ -58,13 +58,15 @@ export function createConnectSupervisor({read=control,spawn=fork,interval=1000,t
       if (!Number.isSafeInteger(input?.revision) || input.revision<0 || input.generation!==generation ||
           (input.trainee!==null && (typeof input.trainee!=='string'|| !/^[\w-]{1,120}$/.test(input.trainee))))
         return unavailable(400);
-      row=await store.setConnectAccess(club,generation,input.revision,input.trainee,who.account.user_id);
+      const booking=input.booking===true;
+      if(booking && (!input.trainee || !input.revision)) return unavailable(400);
+      row=await store.setConnectAccess(club,generation,input.revision,input.trainee,who.account.user_id,booking);
       if (!row) return unavailable(409);
       stop(active);
       await polling;
       if (parseSwitch(await read())?.generation!==generation) return unavailable(409);
     } else row=await store.getConnectAccess(club);
-    return reply({managed:true,generation,revision:row.revision,
+    return reply({managed:true,generation,revision:row.revision,booking:row.generation===generation && row.booking===true,
       trainee:row.generation===generation?row.trainee:null});
   }
 
@@ -76,7 +78,7 @@ export function createConnectSupervisor({read=control,spawn=fork,interval=1000,t
         if (cfg?.version===2) {
           const row=await store.getConnectAccess(club);
           cfg=row.generation===cfg.generation && row.trainee
-            ? {trainee:row.trainee,generation:cfg.generation+':'+row.revision} : null;
+            ? {trainee:row.trainee,generation:cfg.generation+':'+row.revision,booking:row.booking===true} : null;
         }
       } catch { cfg=null; }
       if (active && (active.generation!==cfg?.generation || active.id!==cfg?.trainee)) stop(active);
@@ -99,7 +101,7 @@ export function createConnectSupervisor({read=control,spawn=fork,interval=1000,t
     const worker={child,id,club,generation:cfg.generation,timer:setInterval(refresh,interval,store,club)};
     worker.timer.unref();
     active=worker;
-    if(actions) worker.pilot=actionPilot({store,club,id,origin,live:()=>active===worker});
+    if(cfg.booking) worker.pilot=actionPilot({store,club,id,origin,live:()=>active===worker});
     for (const event of ['error','exit','disconnect']) child.once(event,()=>stop(worker,true));
 
     // Only narrow, fixed operations for the configured club and trainee.
@@ -188,7 +190,7 @@ export function createConnectSupervisor({read=control,spawn=fork,interval=1000,t
         }
         identity={account:{role:'TRAINEE',user_id:cfg.trainee},
           session:{club_id:club,user_id:cfg.trainee,tokenHash:who.session.tokenHash}};
-        if (actions && headers['content-type']==='application/json') {
+        if (cfg.booking && headers['content-type']==='application/json') {
           const review=JSON.parse(body);
           if (review?.action==='review') {
             const summary=active?.pilot?.review(review.key,who.session.tokenHash);
@@ -209,7 +211,7 @@ export function createConnectSupervisor({read=control,spawn=fork,interval=1000,t
           clearTimeout(timer);
           resolve(response);
         });
-        send(worker,{ticket,url:req.url,method:req.method,headers,body,identity,club,id:cfg.trainee,origin,actions});
+        send(worker,{ticket,url:req.url,method:req.method,headers,body,identity,club,id:cfg.trainee,origin,actions:Boolean(worker.pilot)});
       });
     } catch { return unavailable(); }
   }

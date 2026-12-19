@@ -84,12 +84,13 @@ for(const actions of [false,true]) test('HTTPS loopback: test phone login, conse
   const call=await loopback(t,env);
   const origin=env.BALY_MCP_ORIGIN;
   let config;
-  const supervisor=createConnectSupervisor({origin,actions,read:async()=>JSON.stringify(config)});
+  store.getConnectAccess=async()=>({generation:'fixture1',trainee:id,revision:1,booking:actions});
+  const supervisor=createConnectSupervisor({origin,read:async()=>JSON.stringify(config)});
   t.after(supervisor.close);
   env.connectHandler=supervisor.handle;
   assert.equal((await call('/mcp',{})).status,404);
   assert.equal(supervisor.running(),false);
-  config={version:1,enabled:true,trainee:id,generation:'fixture1'};
+  config={version:2,enabled:true,trainee:'',generation:'fixture1'};
   const discovery=await call('/mcp',{jsonrpc:'2.0',method:'initialize',id:1});
   assert.equal(discovery.status,200);
   for (const [method,key] of [['resources/list','resources'],['resources/templates/list','resourceTemplates'],['prompts/list','prompts']]) {
