@@ -1,0 +1,44 @@
+import {createReadConnection} from './connect-read.js';
+
+const handlers=new Map();
+const denied=()=>new Response(null,{status:404,headers:{'Cache-Control':'no-store'}});
+export async function remoteAgents(req,env,identity){
+  try {
+    const url=new URL(req.url), origin=env.BALY_REMOTE_PILOT_ORIGIN;
+    if(url.origin!==origin || url.protocol!=='https:' || !['GET','POST'].includes(req.method)) return denied();
+    const store=env.STATE_STORE,club=env.CLUB_ID||'baly-wellness';
+    if(url.pathname==='/api/admin/remote-agents'){
+      const who=await identity();
+      if(who?.account?.role!=='MANAGER'||who.session.club_id!==club||who.session.user_id!==who.account.user_id||
+        req.method!=='POST'||req.headers.get('origin')!==origin||req.headers.get('content-type')!=='application/json') return denied();
+      const {trainee,agent,action}=await req.json();
+      if(typeof trainee!=='string'||!/^[-\w]{1,120}$/.test(trainee)) return denied();
+      if(action!=='list'){
+        if(!['dot','claude'].includes(agent)||!['enable','remove'].includes(action)) return denied();
+        const row=await store.updateRemotePermission(club,trainee,agent,who.account.user_id,action==='remove');
+        if(!row) return new Response(null,{status:409});
+        handlers.delete(row.link);
+      }
+      return Response.json(await store.remotePermissions(club,trainee),{headers:{'Cache-Control':'no-store'}});
+    }
+    const consent=url.pathname==='/api/remote-consent';
+    const link=consent?url.searchParams.get('remote'):url.pathname.split('/agents/')[1]?.split('/')[0];
+    if(!link||!/^([a-f0-9]{8}-([a-f0-9]{4}-){3}[a-f0-9]{12})$/.test(link)) return denied();
+    const prefix='/agents/'+link;
+    if(!consent && ![prefix+'/mcp',prefix+'/connect/authorize',prefix+'/connect/token',
+      '/.well-known/oauth-protected-resource'+prefix+'/mcp','/.well-known/oauth-authorization-server'+prefix].includes(url.pathname)) return denied();
+    const row=await store.remoteLink(club,link);
+    if(!row) return denied();
+    if(!handlers.has(link)){
+      if(handlers.size>=500) handlers.delete(handlers.keys().next().value);
+      handlers.set(link,createReadConnection(Date.now,row.agent));
+    }
+    if(consent){
+      if(req.method!=='POST') return denied();
+      req=new Request(origin+'/api/connect-read',{method:'POST',headers:req.headers,body:await req.text()});
+    }
+    const response=await handlers.get(link)(req,{STATE_STORE:store,CLUB_ID:club,BALY_MCP_MODE:'private-read',
+      BALY_CONNECT_TRAINEE_ID:row.trainee,BALY_MCP_ORIGIN:origin,remotePrefix:prefix},identity);
+    return await store.remoteLink(club,link)?response:denied();
+  } catch { return denied(); }
+}

@@ -1,3 +1,4 @@
+import {remoteAgents} from './remote-agents.js';
 import { connectPilot } from './connect-pilot.js';
 import { connectRoute } from './connect-read.js';
 import { handleWorkoutAi, resolveOpenAiApiKey } from './workout-ai.js';
@@ -2690,6 +2691,7 @@ const handleApi = async (request, env, url) => {
       }
       return json({ message: 'התוכנית עודכנה במקביל. יש לרענן ולנסות שוב.' }, 409, headers);
     }
+    if (['/api/admin/remote-agents','/api/remote-consent'].includes(url.pathname)) return remoteAgents(request,env,getIdentity);
     if (url.pathname === '/api/admin/connect-access') return env.connectHandler?.(request,env,getIdentity) ?? new Response(null,{status:404});
     if (url.pathname === '/api/connect-read') return env.connectHandler?.(request,env,getIdentity) ?? new Response(null,{status:404});
     if (url.pathname.startsWith('/api/connect-pilot/')) {
@@ -3409,6 +3411,7 @@ const handleApi = async (request, env, url) => {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname.startsWith('/agents/') || (url.pathname.startsWith('/.well-known/') && url.pathname.includes('/agents/'))) return remoteAgents(request,env);
     if (connectRoute(url.pathname)) return env.connectHandler?.(request,env) ?? new Response(null,{status:404});
     if (url.pathname.startsWith('/api/')) return withRequestTiming(request, env, scoped => handleApi(request, scoped, url));
     const userAgent = request.headers.get('User-Agent') || '';
