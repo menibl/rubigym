@@ -41,6 +41,20 @@ function schedule(payload,now) {
   return {zone:'Asia/Jerusalem',slots:slots.slice(0,40),more:slots.length>40};
 }
 
+// Project in the parent. Never send raw club records, sessions or accounts over IPC.
+export async function readTool(store,club,id,name,now) {
+  if (!tools.some(tool=>tool.name===name)) return null;
+  const payload=(await store.getClubState(club))?.payload;
+  const user=payload?.users?.find(u=>u.id===id);
+  if (user?.role!=='TRAINEE' || user.registrationIncomplete || payload.deletedUserIds?.includes(id)) return null;
+  if (name==='read_my_bookings') return snapshot(payload,id,now).json();
+  if (name==='read_club_schedule') return schedule(payload,now);
+  return {
+    primary:typeof user.membershipType==='string' && /^[A-Z_]{2,50}$/.test(user.membershipType)?user.membershipType:null,
+    expiry:typeof user.membershipExpiry==='string' && /^\d{4}-\d\d-\d\d$/.test(user.membershipExpiry)?user.membershipExpiry:null,
+    exclusive:user.membershipExpiryExclusive===true};
+}
+
 // Single-process pilot. No database writes; logout, restart and revocation invalidate access.
 export function createReadConnection(clock=Date.now) {
   const pending=new Map();
@@ -152,17 +166,8 @@ export function createReadConnection(clock=Date.now) {
       if (rpc.method!=='tools/call') return error(-32601);
       const {name,arguments:args={}}=rpc.params||{};
       if (!tools.some(t=>t.name===name) || !args || typeof args!=='object' || Array.isArray(args) || Object.keys(args).length) return error(-32602);
-      const payload=(await store.getClubState(club))?.payload;
-      const user=payload?.users?.find(u=>u.id===id);
-      if (!live() || user?.role!=='TRAINEE' || user.registrationIncomplete || payload.deletedUserIds?.includes(id)) return challenge();
-      let data;
-      if (name==='read_my_bookings') data=await snapshot(payload,id,clock()).json();
-      if (name==='read_club_schedule') data=schedule(payload,clock());
-      if (name==='read_my_membership') data={
-        primary:typeof user.membershipType==='string' && /^[A-Z_]{2,50}$/.test(user.membershipType)?user.membershipType:null,
-        expiry:typeof user.membershipExpiry==='string' && /^\d{4}-\d\d-\d\d$/.test(user.membershipExpiry)?user.membershipExpiry:null,
-        exclusive:user.membershipExpiryExclusive===true};
-      return live()?result({content:[{type:'text',text:JSON.stringify(data)}]}):challenge();
+      const data=env.readProjection ? await env.readProjection(name,current.session) : await readTool(store,club,id,name,clock());
+      return live() && data?result({content:[{type:'text',text:JSON.stringify(data)}]}):challenge();
     } catch { return invalid(); }
   };
 }

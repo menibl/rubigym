@@ -5,6 +5,7 @@ import { createServer, request } from 'node:https';
 import { randomBytes, createHash } from 'node:crypto';
 import selfsigned from 'selfsigned';
 import worker from './index.js';
+import {createConnectSupervisor} from './connect-supervisor.js';
 
 // Local transport only: generated certificate, no external providers, no persistent store.
 async function loopback(t, env) {
@@ -73,6 +74,13 @@ test('HTTPS loopback: test phone login, consent, PKCE, MCP and logout',async t=>
     SMS_TEST_MODE:'true',SMS_OTP_SIGNING_SECRET:randomBytes(32).toString('hex')};
   const call=await loopback(t,env);
   const origin=env.BALY_MCP_ORIGIN;
+  let config;
+  const supervisor=createConnectSupervisor({origin,read:async()=>JSON.stringify(config)});
+  t.after(supervisor.close);
+  env.connectHandler=supervisor.handle;
+  assert.equal((await call('/mcp',{})).status,404);
+  assert.equal(supervisor.running(),false);
+  config={version:1,enabled:true,trainee:id,generation:'fixture1'};
   const discovery=await call('/mcp',{jsonrpc:'2.0',method:'initialize',id:1});
   assert.equal(discovery.status,401);
   assert.ok(discovery.headers['www-authenticate'].includes(origin+'/.well-known/oauth-protected-resource/mcp'));
@@ -120,5 +128,9 @@ test('HTTPS loopback: test phone login, consent, PKCE, MCP and logout',async t=>
   assert.equal(result.personalRemaining,3);
   assert.equal((await call('/api/auth/logout',{},browser)).status,200);
   assert.equal((await read()).status,401);
+  config={version:1,enabled:false};
+  assert.equal((await call('/mcp',{})).status,404);
+  assert.equal(supervisor.running(),false);
+  assert.equal((await call('/api/auth/session')).status,401);
   assert.deepEqual(payload,original);
 });

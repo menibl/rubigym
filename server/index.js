@@ -1,5 +1,5 @@
 import { connectPilot } from './connect-pilot.js';
-import { connectRoute, connectRequest } from './connect-read.js';
+import { connectRoute } from './connect-read.js';
 import { handleWorkoutAi, resolveOpenAiApiKey } from './workout-ai.js';
 import { CALENDAR_VIEWER, viewerRouteAllowed, calendarViewerPayload } from './calendar-viewer.js';
 import {changedAccountUsers} from './account-identity-sync.js';
@@ -2690,7 +2690,7 @@ const handleApi = async (request, env, url) => {
       }
       return json({ message: 'התוכנית עודכנה במקביל. יש לרענן ולנסות שוב.' }, 409, headers);
     }
-    if (url.pathname === '/api/connect-read') return await connectRequest(request, env, getIdentity);
+    if (url.pathname === '/api/connect-read') return env.connectHandler?.(request,env,getIdentity) ?? new Response(null,{status:404});
     if (url.pathname.startsWith('/api/connect-pilot/')) {
       return await connectPilot(request,env,getIdentity);
     }
@@ -3408,7 +3408,7 @@ const handleApi = async (request, env, url) => {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (connectRoute(url.pathname)) return connectRequest(request, env);
+    if (connectRoute(url.pathname)) return env.connectHandler?.(request,env) ?? new Response(null,{status:404});
     if (url.pathname.startsWith('/api/')) return withRequestTiming(request, env, scoped => handleApi(request, scoped, url));
     const userAgent = request.headers.get('User-Agent') || '';
     const isLgTelevision = /(?:Web0S|WebOS|NetCast|SmartTV)/i.test(userAgent) && /LG|Web0S|WebOS|NetCast/i.test(userAgent);

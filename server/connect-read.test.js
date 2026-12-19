@@ -16,7 +16,7 @@ test('private MCP: real session route and PKCE with synthetic data only',async()
   const store={createSession:async(key,club_id,user_id)=>sessions.set(key,{club_id,user_id}),
     getSession:async key=>sessions.get(key),getClubState:async()=>({payload}),
     getAccount:async(_,id)=>({user_id:id,role:id==='manager'?'MANAGER':'TRAINEE'})};
-  const env={CLUB_ID:'test',STATE_STORE:store,BALY_MCP_MODE:'private-read',BALY_MCP_ORIGIN:origin,BALY_CONNECT_TRAINEE_ID:'one'};
+  const env={connectHandler:createReadConnection(),CLUB_ID:'test',STATE_STORE:store,BALY_MCP_MODE:'private-read',BALY_MCP_ORIGIN:origin,BALY_CONNECT_TRAINEE_ID:'one'};
   const call=(path,options={})=>worker.fetch(new Request(origin+path,options),env);
   const verifier='v'.repeat(64);
   const params={client_id,redirect_uri,resource,scope:'baly.read',response_type:'code',state:'random',
