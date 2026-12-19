@@ -61,6 +61,13 @@ try {
   assert.equal((await setAccess(1,null)).trainee,null);
   assert.equal(await setAccess(1,trainee.id),undefined);
   assert.equal((await store.getConnectAccess(clubId)).trainee,null);
+  const enableBooking=rev=>store.setConnectAccess(clubId,'switch01',rev,trainee.id,manager.id,true);
+  assert.equal(await enableBooking(2),undefined);
+  assert.equal((await setAccess(2,trainee.id)).revision,3);
+  assert.equal((await enableBooking(3)).booking,true);
+  assert.equal((await store.getConnectAccess(clubId)).booking,true);
+  assert.equal((await setAccess(4,null)).revision,5);
+  assert.ok(!(await store.getConnectAccess(clubId)).booking);
   const managerSession = await createAuthenticatedSession(store, clubId, manager.id);
   const traineeSession = await createAuthenticatedSession(store, clubId, trainee.id);
   cookie = managerSession.cookie;
