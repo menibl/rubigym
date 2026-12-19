@@ -19,7 +19,9 @@ process.on('message', async message => {
     return;
   }
   const {ticket,url,method,headers,body,identity,club,id,origin}=message;
+  let reason;
   const env = {
+    traceReason:value=>{reason=value;},
     BALY_MCP_MODE:'private-read', BALY_MCP_ORIGIN:origin, BALY_CONNECT_TRAINEE_ID:id, CLUB_ID:club,
     STATE_STORE:{
       getSession:key=>lookup('session',key),
@@ -29,5 +31,5 @@ process.on('message', async message => {
   };
   const request=new Request(url,{method,headers,body});
   const response=await connectRequest(request,env,async()=>identity);
-  process.send({ticket,status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
+  process.send({ticket,reason,status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
 });
