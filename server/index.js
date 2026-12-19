@@ -2690,6 +2690,7 @@ const handleApi = async (request, env, url) => {
       }
       return json({ message: 'התוכנית עודכנה במקביל. יש לרענן ולנסות שוב.' }, 409, headers);
     }
+    if (url.pathname === '/api/admin/connect-access') return env.connectHandler?.(request,env,getIdentity) ?? new Response(null,{status:404});
     if (url.pathname === '/api/connect-read') return env.connectHandler?.(request,env,getIdentity) ?? new Response(null,{status:404});
     if (url.pathname.startsWith('/api/connect-pilot/')) {
       return await connectPilot(request,env,getIdentity);

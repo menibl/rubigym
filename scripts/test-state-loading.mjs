@@ -51,6 +51,16 @@ try {
   await store.putClubState(clubId, payload, 0);
   for (const user of [manager, trainee]) await store.upsertAccount({ clubId, userId: user.id,
     username: user.username, role: user.role, passwordHash: 'fixture-disabled', profile: user });
+  const setAccess = (rev,id,actor=manager.id) => store.setConnectAccess(clubId,'switch01',rev,id,actor);
+  assert.equal((await store.getConnectAccess(clubId)).revision,0);
+  assert.equal(await setAccess(0,manager.id),undefined);
+  assert.equal(await setAccess(0,trainee.id,trainee.id),undefined);
+  const concurrent = await Promise.all([setAccess(0,trainee.id),setAccess(0,trainee.id)]);
+  assert.equal(concurrent.filter(Boolean).length,1);
+  assert.equal((await store.getConnectAccess(clubId)).trainee,trainee.id);
+  assert.equal((await setAccess(1,null)).trainee,null);
+  assert.equal(await setAccess(1,trainee.id),undefined);
+  assert.equal((await store.getConnectAccess(clubId)).trainee,null);
   const managerSession = await createAuthenticatedSession(store, clubId, manager.id);
   const traineeSession = await createAuthenticatedSession(store, clubId, trainee.id);
   cookie = managerSession.cookie;
@@ -121,6 +131,7 @@ try {
   await store.putClubState(clubId, { ...afterSave.payload, users: [manager, { ...trainee, registrationIncomplete: true }] }, afterSave.revision);
   cookie = traineeSession.cookie;
   const incomplete = await store.getClubStateAccess(clubId, trainee.id);
+  assert.equal(await setAccess(2,trainee.id),undefined);
   assert.equal(incomplete.registration_incomplete, true);
   await assert.rejects(client.getClubStateIfChanged(Number(incomplete.revision)), e => e.status === 401);
   await store.deleteSession(createHash('sha256').update(managerSession.token).digest('hex'));
