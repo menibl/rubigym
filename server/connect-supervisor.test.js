@@ -14,11 +14,12 @@ test('auth diagnostics use fixed labels only, never request values',async t=>{
   const supervisor=createConnectSupervisor({origin,read:async()=>enabled('trace01')});
   t.after(supervisor.close);
   const send=(path,options)=>supervisor.handle(new Request(origin+path,options),{},async()=>null);
-  await send('/connect/authorize?client_id=private-marker');
+  await send('/connect/authorize?client_id=private-marker&scope=private-marker');
   await send('/connect/authorize?client_id=baly-chatgpt-pilot&redirect_uri=private-marker');
   await send('/api/connect-read',{method:'POST',headers:{origin},body:'private-marker'});
   await send('/connect/token',{method:'POST',body:new URLSearchParams({code:'private-marker'})});
-  assert.deepEqual(logs.map(args=>args.slice(2)),[
+  assert.deepEqual(logs.filter(([p])=>p==='BALY Connect requested scope').map(a=>a[1]),['missing_or_other','missing_or_other']);
+  assert.deepEqual(logs.filter(([p])=>p==='BALY Connect auth').map(args=>args.slice(2)),[
     ['authorize',400,'client'],['authorize',400,'redirect'],['consent',404,'no_session'],['token',400,'client']
   ]);
   assert.ok(!JSON.stringify(logs).includes('private-marker'));
@@ -27,7 +28,8 @@ test('auth diagnostics use fixed labels only, never request values',async t=>{
     body:JSON.stringify({jsonrpc:'2.0',method:'tools/list',id:'private-marker'})});
   await send('/mcp',{method:'POST',headers:{'Content-Type':'application/json',authorization:'Bearer private-marker'},
     body:JSON.stringify({jsonrpc:'2.0',method:'private-marker',id:2})});
-  assert.deepEqual(logs.map(([prefix,status,time,...rest])=>[status,...rest]),
+  assert.deepEqual(logs.filter(([p])=>p==='BALY Connect tools returned'),[['BALY Connect tools returned',3]]);
+  assert.deepEqual(logs.filter(([p])=>p==='BALY Connect MCP').map(([prefix,status,time,...rest])=>[status,...rest]),
     [['success','tools/list',200,'anonymous'],['failure','other',401,'with_auth']]);
   assert.ok(!JSON.stringify(logs).includes('private-marker'));
 });
