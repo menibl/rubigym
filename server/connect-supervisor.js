@@ -145,6 +145,15 @@ export function createConnectSupervisor({read=control,spawn=fork,interval=1000,t
     let operation='other';
     let reason;
     const response=await dispatch(req,env,getIdentity,value=>{reason=value;},value=>{operation=value;});
+    if(stage==='authorize'){
+      const requested=new URL(req.url).searchParams.get('scope');
+      console.info('BALY Connect requested scope',requested==='baly.read'?'baly.read':
+        ['baly.read baly.book','baly.book baly.read'].includes(requested)?'baly.read baly.book':'missing_or_other');
+    }
+    if(operation==='tools/list' && response.ok){
+      const catalog=await response.clone().json().catch(()=>null);
+      if(Array.isArray(catalog?.result?.tools)) console.info('BALY Connect tools returned',catalog.result.tools.length);
+    }
     if (new URL(req.url).pathname==='/mcp') {
       const outcome=reason==='rpc_error'?'rpc_error':response.ok?'success':'failure';
       console.info('BALY Connect MCP',outcome,new Date().toISOString(),operation,response.status,

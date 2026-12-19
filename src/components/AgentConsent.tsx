@@ -1,11 +1,16 @@
-import React, {useState,useEffect} from 'react';
+import React, {useState,useEffect,useRef} from 'react';
 
 export function AgentConsent({userId,name}:{userId:string;name:string}) {
   const request=new URLSearchParams(window.location.search).get('request');
   const [state,setState]=useState<{active:boolean;pending?:boolean;booking?:boolean}>();
   const [busy,setBusy]=useState(true);
   const [error,setError]=useState(false);
+  const submitting=useRef(false);
   async function send(action:string) {
+    const mutation=action!=='status';
+    if(mutation && submitting.current) return;
+    if(mutation) submitting.current=true;
+    let redirecting=false;
     setBusy(true);
     try {
       const response=await fetch('/api/connect-read',{method:'POST',cache:'no-store',redirect:'error',
@@ -16,12 +21,16 @@ export function AgentConsent({userId,name}:{userId:string;name:string}) {
         const next=new URL(data.next);
         if(next.origin!=='https://chatgpt.com'||next.pathname!=='/connector_platform_oauth_redirect') throw Error();
         window.location.assign(next.href);
+        redirecting=true;
         return;
       }
       if(typeof data.active!=='boolean') throw Error();
       setState(data);
     } catch { setError(true); }
-    finally {setBusy(false);}
+    finally {
+      if(mutation && !redirecting) submitting.current=false;
+      if(!submitting.current) setBusy(false);
+    }
   }
   useEffect(()=>{void send('status');},[]);
   return <section dir="rtl" className="rounded-2xl border border-amber-400 p-4 space-y-3">
