@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {stagingPilot} from '../connect/staging-pilot.js';
+
+test('parallel fixture grants, client redirects, account boundaries and selective revoke',async()=>{
+  const origin='https://pilot.test';
+  const users=['one','two'].map((id,i)=>({id,role:'TRAINEE',membershipType:i?'GROUP_MONTHLY':'OPEN_GYM'}));
+  const session=id=>({club_id:'fixture',user_id:id,tokenHash:id});
+  const account=id=>({user_id:id,role:'TRAINEE'});
+  const {access,connection}=stagingPilot(['one','two'],{
+    getSession:session,getAccount:(_,id)=>account(id),getClubState:()=>({payload:{users}})
+  });
+  async function login(id,agent,mode){
+    access.set(id,agent,mode);
+    const route=connection(id,agent);
+    const call=(path,options,who=id)=>route(new Request(origin+path,options),async()=>({session:session(who),account:account(who)}));
+    const claude=agent==='claude';
+    const code_verifier='v'.repeat(64);
+    const common={client_id:claude?'baly-claude-pilot':'baly-chatgpt-pilot',resource:origin+'/mcp',
+      redirect_uri:claude?'https://claude.ai/api/mcp/auth_callback':'https://chatgpt.com/connector_platform_oauth_redirect'};
+    const params=new URLSearchParams({...common,response_type:'code',state:'fixture',scope:mode==='book'?'baly.read baly.book':'baly.read',
+      code_challenge_method:'S256',code_challenge:createHash('sha256').update(code_verifier).digest('base64url')});
+    const start=await call('/connect/authorize?'+params);
+    const request=new URL(start.headers.get('location')).searchParams.get('request');
+    const approve=who=>call('/api/connect-read',{method:'POST',headers:{origin,'content-type':'application/json'},
+      body:JSON.stringify({userId:who,request,action:'approve',booking:mode==='book'})},who);
+    assert.equal((await approve('other')).status,404);
+    const callback=new URL((await (await approve(id)).json()).next);
+    assert.equal(callback.origin+callback.pathname,common.redirect_uri);
+    const token=await call('/connect/token',{method:'POST',body:new URLSearchParams({...common,code_verifier,
+      grant_type:'authorization_code',code:callback.searchParams.get('code')})});
+    const bearer=(await token.json()).access_token;
+    const rpc=(method,auth=bearer)=>call('/mcp',{method:'POST',headers:{authorization:'Bearer '+auth,'content-type':'application/json'},
+      body:JSON.stringify({jsonrpc:'2.0',id:1,method,params:{name:'read_my_membership',arguments:{}}})});
+    assert.equal((await (await rpc('tools/list')).json()).result.tools.length,mode==='book'?7:3);
+    return {rpc,bearer};
+  }
+  const [a,b,c]=await Promise.all([login('one','dot','book'),login('one','claude','read'),login('two','claude','book')]);
+  assert.equal((await b.rpc('tools/call',a.bearer)).status,401);
+  assert.equal((await c.rpc('tools/call',b.bearer)).status,401);
+  access.set('one','dot','off');
+  assert.equal((await a.rpc('tools/call')).status,403);
+  for(const [x,expected] of [[b,'OPEN_GYM'],[c,'GROUP_MONTHLY']]){
+    const result=await (await x.rpc('tools/call')).json();
+    assert.equal(JSON.parse(result.result.content[0].text).primary,expected);
+  }
+  access.stop();
+  assert.equal((await c.rpc('tools/call')).status,403);
+});

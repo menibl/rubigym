@@ -7,9 +7,7 @@ import { isCancelledOccurrence } from '../shared/scheduled-occurrence.js';
 const protectedPath = '/.well-known/oauth-protected-resource';
 const issuerPath = '/.well-known/oauth-authorization-server';
 export const connectRoute = path => [protectedPath, protectedPath+'/mcp',issuerPath,'/mcp','/connect/authorize','/connect/token'].includes(path);
-const redirect = 'https://chatgpt.com/connector_platform_oauth_redirect';
 const scope = 'baly.read';
-const client = 'baly-chatgpt-pilot';
 const hash = s => createHash('sha256').update(s).digest('base64url');
 const nonce = () => randomBytes(32).toString('base64url');
 const headers = {'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer'};
@@ -60,7 +58,9 @@ export async function readTool(store,club,id,name,now) {
 }
 
 // Single-process pilot. No database writes; logout, restart and revocation invalidate access.
-export function createReadConnection(clock=Date.now) {
+export function createReadConnection(clock=Date.now,agent='dot') {
+  const client=agent==='claude'?'baly-claude-pilot':'baly-chatgpt-pilot';
+  const redirect=agent==='claude'?'https://claude.ai/api/mcp/auth_callback':'https://chatgpt.com/connector_platform_oauth_redirect';
   const pending=new Map();
   let grant, binding;
   return async function handle(req,env,identity) {
