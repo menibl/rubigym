@@ -23,6 +23,8 @@ const tools = ['read_my_bookings','read_my_membership','read_club_schedule'].map
     'My recorded primary membership and expiry, without billing details.',
     'Next 40 scheduled group and Open Gym starts, not a guarantee of eligibility or availability.'][i],
   inputSchema:{type:'object',properties:{},additionalProperties:false},
+  securitySchemes:[{type:'oauth2',scopes:[scope]}],
+  _meta:{securitySchemes:[{type:'oauth2',scopes:[scope]}]},
   annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}
 }));
 
@@ -142,18 +144,21 @@ export function createReadConnection(clock=Date.now) {
       const challenge=()=>json({error:'invalid_token'},401,{
         'WWW-Authenticate':'Bearer resource_metadata="'+issuer+protectedPath+'/mcp", scope="'+scope+'"'});
       const current=grant;
-      const bearer=req.headers.get('authorization')?.match(/^Bearer ([\w-]{43})$/i)?.[1];
-      if (!bearer || current?.token!==hash(bearer)) return challenge();
-      if (current.reset<=now) { current.calls=0; current.reset=now+60000; }
-      if (++current.calls>60) return json({error:'rate_limit'},429);
-      if (type!=='application/json') return invalid();
+      const rpc=type==='application/json'?await req.json().catch(()=>null):null;
+      const discovery=rpc?.jsonrpc==='2.0' && ['initialize','ping','tools/list','notifications/initialized'].includes(rpc.method);
+      if (!discovery || req.headers.has('authorization')) {
+        const bearer=req.headers.get('authorization')?.match(/^Bearer ([\w-]{43})$/i)?.[1];
+        if (!bearer || current?.token!==hash(bearer)) return challenge();
+        if (current.reset<=now) { current.calls=0; current.reset=now+60000; }
+        if (++current.calls>60) return json({error:'rate_limit'},429);
+        if (type!=='application/json') return invalid();
+        const session=await env.STATE_STORE.getSession(current.session);
+        if (!live() || session?.club_id!==club || session.user_id!==id) return challenge();
+        const account=await env.STATE_STORE.getAccount(club,id);
+        if (!live() || account?.role!=='TRAINEE' || account.user_id!==id) return challenge();
+      }
+      function live() { return !!current && current===grant && clock()<current.until; }
       const store=env.STATE_STORE;
-      const rpc=await req.json();
-      const live=()=>current===grant && clock()<current.until;
-      const session=await store.getSession(current.session);
-      if (!live() || session?.club_id!==club || session.user_id!==id) return challenge();
-      const account=await store.getAccount(club,id);
-      if (!live() || account?.role!=='TRAINEE' || account.user_id!==id) return challenge();
       if (rpc?.jsonrpc!=='2.0' || typeof rpc.method!=='string') return invalid();
       if (rpc.id===undefined) return new Response(null,{status:202,headers});
       const envelope={jsonrpc:'2.0',id:rpc.id};
