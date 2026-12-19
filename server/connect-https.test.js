@@ -51,12 +51,21 @@ for(const actions of [false,true]) test('HTTPS loopback: test phone login, conse
   const payload={users:[user],sessions:[],openGymSessions:[
     {date:'2099-01-05',timeSlot:'18:00-19:00',registeredUsers:[id,'unrelated']},
     {date:'2099-01-06',timeSlot:'18:00-19:00',registeredUsers:['unrelated']}]};
+  payload.openGymSessions[1].id='open';
+  const writes=[];
   const original=structuredClone(payload);
   let otp;
   const sessions=new Map();
   const account={role:'TRAINEE',user_id:id};
   const store={
-    getClubState:async()=>({payload}),
+    getClubState:async()=>({payload,revision:1+writes.length}),
+    async changeCalendarBooking(_,who,input,revision){
+      writes.push([who,input.sessionId,input.action,revision]);
+      const row=payload.openGymSessions[1];
+      if(input.action==='BOOK') row.registeredUsers.push(who);
+      else row.registeredUsers=row.registeredUsers.filter(x=>x!==who);
+      return {receipt:{status:input.action==='BOOK'?'REGISTERED':'CANCELLED'}};
+    },
     getAccountByLogin:async(_,login)=>login===phone?account:null,
     getAccount:async(_,key)=>key===id?account:null,
     createSession:async(key,club_id,user_id)=>sessions.set(key,{club_id,user_id}),
@@ -151,6 +160,16 @@ for(const actions of [false,true]) test('HTTPS loopback: test phone login, conse
   const result=JSON.parse((await read()).json().result.content[0].text);
   assert.deepEqual(result.bookings,[{date:'2099-01-05',time:'18:00',kind:'OPEN_GYM',status:'REGISTERED'}]);
   assert.equal(result.personalRemaining,3);
+  assert.deepEqual(writes,[]);
+  if(actions){
+    const invoke=async(name,args)=>JSON.parse((await rpc('tools/call',{name,arguments:args})).json().result.content[0].text);
+    for(const [name,status] of [['book_training','REGISTERED'],['cancel_training','CANCELLED']]){
+      const {slot}=(await invoke('list_training_slots',{date:'2099-01-06'})).items[0];
+      assert.equal((await invoke(name,{slot})).status,status);
+      assert.equal((await invoke(name,{slot})).status,status);
+    }
+    assert.deepEqual(writes,[[id,'open','BOOK',1],[id,'open','CANCEL',2]]);
+  }
   assert.equal((await call('/api/auth/logout',{},browser)).status,200);
   assert.equal((await read()).status,401);
   config={version:1,enabled:false};
