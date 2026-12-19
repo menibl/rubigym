@@ -8,6 +8,22 @@ const origin='https://club.test';
 const enabled=generation=>JSON.stringify({version:1,enabled:true,trainee:'test-user',generation});
 const request=()=>new Request(origin+'/.well-known/oauth-authorization-server');
 
+test('auth diagnostics use fixed labels only, never request values',async t=>{
+  const logs=[];
+  t.mock.method(console,'info',(...args)=>logs.push(args));
+  const supervisor=createConnectSupervisor({origin,read:async()=>enabled('trace01')});
+  t.after(supervisor.close);
+  const send=(path,options)=>supervisor.handle(new Request(origin+path,options),{},async()=>null);
+  await send('/connect/authorize?client_id=private-marker');
+  await send('/connect/authorize?client_id=baly-chatgpt-pilot&redirect_uri=private-marker');
+  await send('/api/connect-read',{method:'POST',headers:{origin},body:'private-marker'});
+  await send('/connect/token',{method:'POST',body:new URLSearchParams({code:'private-marker'})});
+  assert.deepEqual(logs.map(args=>args.slice(2)),[
+    ['authorize',400,'client'],['authorize',400,'redirect'],['consent',404,'no_session'],['token',400,'client']
+  ]);
+  assert.ok(!JSON.stringify(logs).includes('private-marker'));
+});
+
 test('worker fails closed, isolates crashes and requires a fresh activation',async t=>{
   let config,child;
   const supervisor=createConnectSupervisor({origin,read:async()=>config,spawn:(url,args,options)=>{
