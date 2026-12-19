@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import {actionTools,bookingScope} from './connect-actions.js';
 import { snapshot } from './connect-pilot.js';
 import { personalStart } from '../shared/personal-booking.js';
 import { isCancelledOccurrence } from '../shared/scheduled-occurrence.js';
@@ -71,6 +72,8 @@ export function createReadConnection(clock=Date.now) {
       if (env.BALY_MCP_MODE!=='private-read' || !validId(id) ||
           !issuer || issuer!==url.origin || url.protocol!=='https:') return denied();
       const resource=issuer+'/mcp';
+      const pilot=typeof env.agentAction==='function';
+      const scopes=pilot?[scope,bookingScope]:[scope];
       const context=JSON.stringify([issuer,club,id]);
       if (binding!==context) { pending.clear(); grant=undefined; binding=context; }
       const now=clock();
@@ -78,10 +81,10 @@ export function createReadConnection(clock=Date.now) {
       if (grant?.until<=now) grant=undefined;
       const type=req.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
       if (req.method==='GET' && path.startsWith(protectedPath))
-        return json({resource,authorization_servers:[issuer],scopes_supported:[scope],bearer_methods_supported:['header']});
+        return json({resource,authorization_servers:[issuer],scopes_supported:scopes,bearer_methods_supported:['header']});
       if (req.method==='GET' && path===issuerPath)
         return json({issuer,authorization_endpoint:issuer+'/connect/authorize',token_endpoint:issuer+'/connect/token',
-          authorization_response_iss_parameter_supported:true,scopes_supported:[scope],response_types_supported:['code'],
+          authorization_response_iss_parameter_supported:true,scopes_supported:scopes,response_types_supported:['code'],
           grant_types_supported:['authorization_code'],code_challenge_methods_supported:['S256'],token_endpoint_auth_methods_supported:['none']});
       if (req.method==='GET' && path==='/connect/authorize') {
         const p=url.searchParams, challenge=p.get('code_challenge'), state=p.get('state');
@@ -90,14 +93,15 @@ export function createReadConnection(clock=Date.now) {
         if (p.get('redirect_uri')!==redirect) return report('redirect',invalid());
         if (p.get('resource')!==resource) return report('resource',invalid());
         if (p.get('response_type')!=='code') return report('response_type',invalid());
-        if (p.get('scope')!==scope) return report('scope',invalid());
+        const booking=pilot && [scope+' '+bookingScope,bookingScope+' '+scope].includes(p.get('scope'));
+        if (!booking && p.get('scope')!==scope) return report('scope',invalid());
         if (p.get('code_challenge_method')!=='S256') return report('pkce_method',invalid());
         if (!/^[\w-]{43}$/.test(challenge)) return report('challenge',invalid());
         if (!state) return report('state',invalid());
         if (state.length>1024) return report('state_size',invalid());
         if (pending.size>=100) return json({error:'temporarily_unavailable'},429);
         const key=nonce();
-        pending.set(key,{challenge,state,until:now+300000});
+        pending.set(key,{challenge,state,booking,until:now+300000});
         return report('await_consent',move(issuer+'/?connect=agent&request='+key));
       }
       if (req.method!=='POST') return json({},405,{Allow:'POST'});
@@ -111,7 +115,9 @@ export function createReadConnection(clock=Date.now) {
         if (body.userId!==id || binding!==context) return report('wrong_account',denied());
         const item=pending.get(body.request);
         if (body.action==='revoke') { grant=undefined; pending.clear(); return report('revoked',json({active:false})); }
-        if (body.action==='status') return report(item?'pending':'no_pending',json({active:!!grant,pending:!!item}));
+        if (body.action==='status') return report(item?'pending':'no_pending',json({active:!!grant,pending:!!item,
+          ...(item?.booking||(!item&&grant?.booking)?{booking:true}:{})}));
+        if (item?.booking && body.action==='approve' && body.booking!==true) return denied();
         if (!item || item.until<=clock() || !['approve','cancel'].includes(body.action)) return report('invalid_or_expired_request',invalid());
         pending.delete(body.request);
         const next=new URL(redirect);
@@ -120,7 +126,7 @@ export function createReadConnection(clock=Date.now) {
         if (body.action==='cancel') next.searchParams.set('error','access_denied');
         else {
           const code=nonce();
-          grant={session:who.session.tokenHash,challenge:item.challenge,code:hash(code),until:clock()+60000};
+          grant={booking:item.booking,session:who.session.tokenHash,challenge:item.challenge,code:hash(code),until:clock()+60000};
           next.searchParams.set('code',code);
         }
         return report(body.action==='cancel'?'cancelled':'approved_redirect',json({next:next.href}));
@@ -152,8 +158,8 @@ export function createReadConnection(clock=Date.now) {
           return report('session_or_account_changed',json({error:'invalid_grant'},400));
         }
         const token=nonce();
-        grant={session:authorized.session,token:hash(token),until:clock()+900000,calls:0,reset:0};
-        return report('issued',json({access_token:token,token_type:'Bearer',expires_in:900,scope},200,
+        grant={booking:authorized.booking,session:authorized.session,token:hash(token),until:clock()+900000,calls:0,reset:0};
+        return report('issued',json({access_token:token,token_type:'Bearer',expires_in:900,scope:grant.booking?scopes.join(' '):scope},200,
           {'Cache-Control':'no-store',Pragma:'no-cache'}));
       }
       if (path!=='/mcp') return denied();
@@ -189,9 +195,15 @@ export function createReadConnection(clock=Date.now) {
       if (rpc.method==='resources/templates/list') return result({resourceTemplates:[]});
       if (rpc.method==='prompts/list') return result({prompts:[]});
       if (rpc.method==='ping') return result({});
-      if (rpc.method==='tools/list') return result({tools});
+      if (rpc.method==='tools/list') return result({tools:pilot?[...tools,...actionTools]:tools});
       if (rpc.method!=='tools/call') return error(-32601);
       const {name,arguments:args={}}=rpc.params||{};
+      if (pilot && actionTools.some(t=>t.name===name)) {
+        if (!current.booking || !live()) return error(-32601);
+        const value=await env.agentAction(name,current.session,args);
+        if (!live()) return challenge();
+        return value?result({content:[{type:'text',text:JSON.stringify(value)}]}):error(-32602);
+      }
       if (!tools.some(t=>t.name===name) || !args || typeof args!=='object' || Array.isArray(args) || Object.keys(args).length) return error(-32602);
       const data=env.readProjection ? await env.readProjection(name,current.session) : await readTool(store,club,id,name,clock());
       return live() && data?result({content:[{type:'text',text:JSON.stringify(data)}]}):challenge();

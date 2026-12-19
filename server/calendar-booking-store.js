@@ -85,12 +85,16 @@ export async function protectAndJournalBookingWrite(client, clubId, previous, in
   return payload;
 }
 
-export async function commitCalendarBooking(pool, clubId, actorId, input, saveState) {
+export async function commitCalendarBooking(pool, clubId, actorId, input, saveState, expectedRevision) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const current = (await client.query('SELECT payload,revision FROM club_state WHERE club_id=$1 FOR UPDATE', [clubId])).rows[0];
     if (!current) throw new Error('נתוני המועדון אינם זמינים.');
+    if (expectedRevision!==undefined && Number(current.revision)!==Number(expectedRevision)) {
+      await client.query('ROLLBACK');
+      return {rejected:true};
+    }
     const transfers = await client.query('SELECT record FROM family_payer_transfer_audit WHERE club_id=$1 ORDER BY approved_at,transfer_id', [clubId]);
     const before = hydrateBookingLedger(hydrateFamilyTransferAudit(current.payload, transfers.rows.map(row => row.record)), await readBookingRows(client, clubId));
     let changed;

@@ -3,11 +3,11 @@ import { connectRequest } from './connect-read.js';
 
 const waiting = new Map();
 let sequence = 0;
-function lookup(operation, session, name) {
+function lookup(operation, session, name, args) {
   return new Promise(resolve => {
     const query = ++sequence;
     waiting.set(query,resolve);
-    process.send({query,operation,session,name});
+    process.send({query,operation,session,name,args});
   });
 }
 
@@ -21,6 +21,7 @@ process.on('message', async message => {
   const {ticket,url,method,headers,body,identity,club,id,origin}=message;
   let reason;
   const env = {
+    ...(message.actions?{agentAction:(name,key,args)=>lookup('action',key,name,args)}:{}),
     traceReason:value=>{reason=value;},
     BALY_MCP_MODE:'private-read', BALY_MCP_ORIGIN:origin, BALY_CONNECT_TRAINEE_ID:id, CLUB_ID:club,
     STATE_STORE:{
