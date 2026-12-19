@@ -7,9 +7,7 @@ import { isCancelledOccurrence } from '../shared/scheduled-occurrence.js';
 const protectedPath = '/.well-known/oauth-protected-resource';
 const issuerPath = '/.well-known/oauth-authorization-server';
 export const connectRoute = path => [protectedPath, protectedPath+'/mcp',issuerPath,'/mcp','/connect/authorize','/connect/token'].includes(path);
-const redirect = 'https://chatgpt.com/connector_platform_oauth_redirect';
 const scope = 'baly.read';
-const client = 'baly-chatgpt-pilot';
 const hash = s => createHash('sha256').update(s).digest('base64url');
 const nonce = () => randomBytes(32).toString('base64url');
 const headers = {'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer'};
@@ -60,17 +58,20 @@ export async function readTool(store,club,id,name,now) {
 }
 
 // Single-process pilot. No database writes; logout, restart and revocation invalidate access.
-export function createReadConnection(clock=Date.now) {
+export function createReadConnection(clock=Date.now,agent='dot') {
+  const client=agent==='claude'?'baly-claude-pilot':'baly-chatgpt-pilot';
+  const redirect=agent==='claude'?'https://claude.ai/api/mcp/auth_callback':'https://chatgpt.com/connector_platform_oauth_redirect';
   const pending=new Map();
   let grant, binding;
   return async function handle(req,env,identity) {
     try {
-      const url=new URL(req.url), path=url.pathname;
+      const url=new URL(req.url), prefix=env.remotePrefix||'';
+      const path=prefix?url.pathname.replace(prefix,''):url.pathname;
       const report=(reason,response)=>{ env.traceReason?.(reason); return response; };
       const id=env.BALY_CONNECT_TRAINEE_ID, club=env.CLUB_ID || 'baly-wellness';
-      const issuer=env.BALY_MCP_ORIGIN;
+      const issuer=env.BALY_MCP_ORIGIN+prefix;
       if (env.BALY_MCP_MODE!=='private-read' || !validId(id) ||
-          !issuer || issuer!==url.origin || url.protocol!=='https:') return denied();
+          !issuer || env.BALY_MCP_ORIGIN!==url.origin || url.protocol!=='https:') return denied();
       const resource=issuer+'/mcp';
       const pilot=typeof env.agentAction==='function';
       const scopes=pilot?[scope,bookingScope]:[scope];
@@ -102,12 +103,12 @@ export function createReadConnection(clock=Date.now) {
         if (pending.size>=100) return json({error:'temporarily_unavailable'},429);
         const key=nonce();
         pending.set(key,{challenge,state,booking,until:now+300000});
-        return report('await_consent',move(issuer+'/?connect=agent&request='+key));
+        return report('await_consent',move(url.origin+'/?connect=agent&request='+key+(prefix?'&remote='+prefix.split('/').pop():'')));
       }
       if (req.method!=='POST') return json({},405,{Allow:'POST'});
       if (Number(req.headers.get('content-length'))>16384) return json({},413);
       if (path==='/api/connect-read') {
-        if (req.headers.get('origin')!==issuer || type!=='application/json') return denied();
+        if (req.headers.get('origin')!==url.origin || type!=='application/json') return denied();
         const who=await identity();
         if (who?.account?.role!=='TRAINEE' || who.account.user_id!==id ||
             who.session.club_id!==club || who.session.user_id!==id || !who.session.tokenHash) return denied();
@@ -116,7 +117,7 @@ export function createReadConnection(clock=Date.now) {
         const item=pending.get(body.request);
         if (body.action==='revoke') { grant=undefined; pending.clear(); return report('revoked',json({active:false})); }
         if (body.action==='status') return report(item?'pending':'no_pending',json({active:!!grant,pending:!!item,
-          ...(item?.booking||(!item&&grant?.booking)?{booking:true}:{})}));
+          ...(prefix?{agent}:{}),...(item?.booking||(!item&&grant?.booking)?{booking:true}:{})}));
         if (item?.booking && body.action==='approve' && body.booking!==true) return denied();
         if (!item || item.until<=clock() || !['approve','cancel'].includes(body.action)) return report('invalid_or_expired_request',invalid());
         pending.delete(body.request);
@@ -131,7 +132,7 @@ export function createReadConnection(clock=Date.now) {
         }
         return report(body.action==='cancel'?'cancelled':'approved_redirect',json({next:next.href}));
       }
-      if (req.headers.has('cookie') || (req.headers.has('origin') && req.headers.get('origin')!=='https://chatgpt.com')) return report('cookie_or_origin',denied());
+      if (req.headers.has('cookie') || (req.headers.has('origin') && req.headers.get('origin')!==new URL(redirect).origin)) return report('cookie_or_origin',denied());
       if (path==='/connect/token') {
         if (type!=='application/x-www-form-urlencoded') return report('content_type',invalid());
         const p=new URLSearchParams(await req.text()), verifier=p.get('code_verifier');
@@ -164,7 +165,7 @@ export function createReadConnection(clock=Date.now) {
       }
       if (path!=='/mcp') return denied();
       const challenge=()=>json({error:'invalid_token'},401,{
-        'WWW-Authenticate':'Bearer resource_metadata="'+issuer+protectedPath+'/mcp", scope="'+scope+'"'});
+        'WWW-Authenticate':'Bearer resource_metadata="'+url.origin+protectedPath+prefix+'/mcp", scope="'+scope+'"'});
       const current=grant;
       const rpc=type==='application/json'?await req.json().catch(()=>null):null;
       const discovery=rpc?.jsonrpc==='2.0' && ['initialize','ping','tools/list','notifications/initialized',

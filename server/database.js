@@ -58,6 +58,12 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
   });
   const lifecycle=createPostgresPoolLifecycle(pool);
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS remote_agent_access (
+      club_id text NOT NULL, trainee text NOT NULL,
+      agent text NOT NULL CHECK(agent IN ('claude','dot')),
+      link uuid UNIQUE NOT NULL DEFAULT gen_random_uuid(), changed_by text NOT NULL,
+      changed_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(club_id,trainee,agent)
+    );
     CREATE TABLE IF NOT EXISTS connect_access (
       club_id text PRIMARY KEY,
       generation text NOT NULL,
@@ -450,6 +456,27 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
         WHERE club_id=$1 AND (username_normalized=$2 OR email_normalized=$2 OR ($3 <> '' AND phone_normalized=$3))
         ORDER BY updated_at DESC`, [clubId, normalized, phone]);
       return result.rows;
+    },
+    async remoteLink(club,link){
+      const {rows}=await pool.query(`SELECT r.trainee,r.agent FROM remote_agent_access r
+        JOIN auth_accounts a ON a.club_id=r.club_id AND a.user_id=r.trainee
+        WHERE r.club_id=$1 AND r.link=$2 AND a.role='TRAINEE'`,[club,link]);
+      return rows[0];
+    },
+    async remotePermissions(club,trainee){
+      const {rows}=await pool.query('SELECT agent,link FROM remote_agent_access WHERE club_id=$1 AND trainee=$2',[club,trainee]);
+      return rows;
+    },
+    async updateRemotePermission(club,trainee,agent,manager,remove){
+      const {rows}=await pool.query(remove
+        ? `DELETE FROM remote_agent_access WHERE club_id=$1 AND trainee=$2 AND agent=$3
+          AND EXISTS(SELECT 1 FROM auth_accounts WHERE club_id=$1 AND user_id=$4 AND role='MANAGER') RETURNING link`
+        : `INSERT INTO remote_agent_access(club_id,trainee,agent,changed_by)
+          SELECT $1,$2,$3,$4
+          WHERE EXISTS(SELECT 1 FROM auth_accounts WHERE club_id=$1 AND user_id=$4 AND role='MANAGER')
+          AND EXISTS(SELECT 1 FROM auth_accounts WHERE club_id=$1 AND user_id=$2 AND role='TRAINEE')
+          ON CONFLICT DO NOTHING RETURNING link`,[club,trainee,agent,manager]);
+      return rows[0];
     },
     async getConnectAccess(club) {
       const {rows} = await pool.query(`SELECT c.generation,c.revision,a.user_id AS trainee,

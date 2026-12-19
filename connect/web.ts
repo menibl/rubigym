@@ -1,4 +1,5 @@
 import {bookingDemo,kinds,type Kind,type Request} from './bookings';
+import {pilotAccess} from './access';
 import { available, profiles, people, calculate, type Basket, sandbox, summary } from './demo';
 const choices = document.querySelector('#choices')!;
 const error = document.querySelector('#err')!;
@@ -155,8 +156,30 @@ function resume() {
 
 const calendar = bookingDemo();
 type Booking = ReturnType<typeof calendar.view>['bookings'][number];
+const members=['נועה · דמה','דניאל · דמה','גל · דמה'];
+const access=pilotAccess(members);
+function permissions(){
+  page('הרשאות סוכנים · הדגמה מקומית');
+  text('שינויים כאן מדמים הרשאת מנהל בלבד. חיבור אמיתי מחייב גם את אישור המתאמן.');
+  for(const member of members){
+    text(member);
+    for(const agent of ['dot','claude']){
+      const mode=access.get(member,agent)?.mode;
+      button((agent==='dot'?'Dot':'Claude')+' · '+(mode==='book'?'קריאה והרשמה וביטול':mode==='read'?'קריאה בלבד':'מנותק'),()=>{
+        page(member+' · '+agent);
+        for(const [value,label] of [['read','קריאה בלבד'],['book','קריאה, הרשמה וביטול אימונים'],['off','ניתוק']]){
+          button(label,()=>{access.set(member,agent,value);permissions();});
+        }
+        button('חזרה ללא שינוי',permissions);
+      });
+    }
+  }
+  button('ניתוק כל חיבורי הדמה',()=>{access.stop();permissions();});
+  back();
+}
 function menu() {
   page('איך אפשר לעזור?');
+  button('ניהול הרשאות · Dot ו־Claude',permissions);
   button('הרשמה לאימון', categories);
   button('האימונים שלי · שינוי וביטול', mine);
   button('היסטוריית הרשמות', () => {
