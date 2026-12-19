@@ -4,6 +4,7 @@
  */
 
 import React, { useRef, useState } from 'react';
+import { ConnectAccess } from './ConnectAccess';
 import { UnpaidTraineesList } from './UnpaidTraineesList';
 import { TrainingCategoryBoard } from './TrainingCategoryBoard';
 import { activeDebtTrainees } from '../data/unpaidTrainees';
@@ -1396,6 +1397,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {/* TAB 2: USERS LIST & BILLING */}
         {activeTab === 'users' && (
           <div className="space-y-6">
+            <ConnectAccess users={users} />
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="relative w-full max-w-md">
                 <Search className="absolute right-3 top-2.5 text-slate-400" size={16} />

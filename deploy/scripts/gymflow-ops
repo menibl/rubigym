@@ -41,8 +41,9 @@ write_card_update_control() {
 }
 
 write_connect_control() {
-  local enabled=$1 directory=$2 target temporary generation trainee=''
+  local enabled=$1 directory=$2 target temporary generation trainee='' version=1
   case "${enabled}" in
+    managed) version=2; enabled=true ;;
     true)
       trainee=${BALY_CONNECT_TRAINEE_ID:-}
       [[ ${trainee} =~ ^[a-zA-Z0-9_-]{1,120}$ ]] || { echo 'Verified pilot trainee ID required.' >&2; return 1; }
@@ -57,7 +58,7 @@ write_connect_control() {
   [[ ! -L ${target} && ( ! -e ${target} || ( -f ${target} && $(stat -c '%u' "${target}") == 0 ) ) ]] || return 1
   temporary=$(mktemp "${directory}/.connect.XXXXXXXXXXXX") || return 1
   generation=${temporary##*.}
-  if ! printf '{"version":1,"enabled":%s,"trainee":"%s","generation":"%s"}\n' "${enabled}" "${trainee}" "${generation}" > "${temporary}" \
+  if ! printf '{"version":%s,"enabled":%s,"trainee":"%s","generation":"%s"}\n' "${version}" "${enabled}" "${trainee}" "${generation}" > "${temporary}" \
     || ! chmod 0644 "${temporary}" || ! mv -Tf -- "${temporary}" "${target}"; then
     rm -f -- "${temporary}"
     return 1
@@ -93,6 +94,9 @@ case "${command}" in
     ;;
   deploy-main)
     "${DEPLOY}" deploy
+    ;;
+  enable-managed-connect)
+    write_connect_control managed /var/lib/gymflow-controls
     ;;
   enable-connect)
     write_connect_control true /var/lib/gymflow-controls
@@ -132,7 +136,7 @@ case "${command}" in
     "${DAILY}"
     ;;
   *)
-    echo "Allowed commands: status, logs, deploy-main, rollback, restart-app, enable-connect, disable-connect, enable-card-updates, disable-card-updates, refresh-monitor, refresh-runtime, security-audit, daily" >&2
+    echo "Allowed commands: status, logs, deploy-main, rollback, restart-app, enable-connect, enable-managed-connect, disable-connect, enable-card-updates, disable-card-updates, refresh-monitor, refresh-runtime, security-audit, daily" >&2
     exit 2
     ;;
 esac

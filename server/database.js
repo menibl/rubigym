@@ -58,6 +58,14 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
   });
   const lifecycle=createPostgresPoolLifecycle(pool);
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS connect_access (
+      club_id text PRIMARY KEY,
+      generation text NOT NULL,
+      trainee text,
+      revision integer NOT NULL,
+      changed_by text NOT NULL,
+      changed_at timestamptz NOT NULL DEFAULT now()
+    );
     CREATE TABLE IF NOT EXISTS club_state (
       club_id text PRIMARY KEY,
       payload jsonb NOT NULL,
@@ -441,6 +449,30 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
         WHERE club_id=$1 AND (username_normalized=$2 OR email_normalized=$2 OR ($3 <> '' AND phone_normalized=$3))
         ORDER BY updated_at DESC`, [clubId, normalized, phone]);
       return result.rows;
+    },
+    async getConnectAccess(club) {
+      const {rows} = await pool.query(`SELECT c.generation,c.revision,a.user_id AS trainee
+        FROM connect_access c LEFT JOIN auth_accounts a ON a.club_id=c.club_id
+        AND a.user_id=c.trainee AND a.role='TRAINEE' WHERE c.club_id=$1`, [club]);
+      return rows[0] || {revision:0,trainee:null};
+    },
+    async setConnectAccess(club,generation,revision,trainee,manager) {
+      const {rows} = await pool.query(`INSERT INTO connect_access
+        (club_id,generation,revision,trainee,changed_by)
+        SELECT $1,$2,1,$4,$5 WHERE
+          EXISTS (SELECT 1 FROM auth_accounts WHERE club_id=$1 AND user_id=$5 AND role='MANAGER')
+          AND ($4::text IS NULL OR EXISTS (
+            SELECT 1 FROM auth_accounts a JOIN club_state s USING(club_id),
+              jsonb_array_elements(s.payload->'users') u
+            WHERE a.club_id=$1 AND a.user_id=$4 AND a.role='TRAINEE'
+              AND u->>'id'=$4 AND u->>'role'='TRAINEE'
+              AND COALESCE(u->>'registrationIncomplete','false')='false'))
+          AND ($3::integer=0 OR EXISTS (SELECT 1 FROM connect_access WHERE club_id=$1 AND revision=$3))
+        ON CONFLICT (club_id) DO UPDATE SET generation=$2,revision=connect_access.revision+1,
+          trainee=$4,changed_by=$5,changed_at=now()
+        WHERE connect_access.revision=$3 RETURNING revision,trainee,generation`,
+        [club,generation,revision,trainee,manager]);
+      return rows[0];
     },
     async getAccount(clubId, userId) {
       const result = await pool.query('SELECT * FROM auth_accounts WHERE club_id=$1 AND user_id=$2', [clubId, userId]);
