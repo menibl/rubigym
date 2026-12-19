@@ -29,7 +29,8 @@ and uses IPC for session checks and projected read-only results. Single app repl
    Both commands persist; enabling again rotates the activation and clears old grants.
    Crash or eight-second timeout blocks this generation for the life of the parent.
    Confirm disabled via a 404 on the resource metadata URL, and check /healthz separately.
-3. Expect a 401 challenge on POST /mcp without a token. Check /.well-known/oauth-protected-resource/mcp
+3. Without a token expect static initialize and tools/list, but a 401 challenge for every tools/call.
+   Check /.well-known/oauth-protected-resource/mcp
    and /.well-known/oauth-authorization-server. No dynamic client registration.
 4. In a private ChatGPT developer draft use Server URL <origin>/mcp, OAuth, **predefined public**
    client baly-chatgpt-pilot, token authentication none, authorization code + S256 PKCE,

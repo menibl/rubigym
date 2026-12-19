@@ -163,6 +163,14 @@ export function createConnectSupervisor({read=control,spawn=fork,interval=1000,t
           resolve(response);
         });
         send(worker,{ticket,url:req.url,method:req.method,headers,body,identity,club,id:cfg.trainee,origin});
+      }).then(response=>{
+        if (response.status>=400 && url.pathname==='/mcp') {
+          let method;
+          try { method=JSON.parse(body)?.method; } catch { /* never log raw input */ }
+          const stage=['initialize','tools/list','tools/call','ping'].includes(method)?method:'other';
+          console.warn('BALY Connect MCP failure',stage,response.status);
+        }
+        return response;
       });
     } catch { return unavailable(); }
   }
