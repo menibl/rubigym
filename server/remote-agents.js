@@ -8,6 +8,15 @@ export async function remoteAgents(req,env,identity){
     const url=new URL(req.url), origin=env.BALY_REMOTE_PILOT_ORIGIN;
     if(url.origin!==origin || url.protocol!=='https:' || !['GET','POST'].includes(req.method)) return denied();
     const store=env.STATE_STORE,club=env.CLUB_ID||'baly-wellness';
+    const sharedEnabled=env.BALY_SHARED_READ_ENABLED==='true';
+    if(url.pathname==='/api/my-agents'){
+      const who=await identity();
+      if(req.method!=='GET'||who?.account?.role!=='TRAINEE'||who.session.club_id!==club||
+        who.account.user_id!==who.session.user_id||!sharedEnabled) return denied();
+      const grants=await store.remotePermissions(club,who.account.user_id);
+      return Response.json(grants.map(({agent,booking})=>({agent,booking:booking===true})),
+        {headers:{'Cache-Control':'private, no-store'}});
+    }
     if(url.pathname==='/api/admin/remote-agents'){
       const who=await identity();
       if(who?.account?.role!=='MANAGER'||who.session.club_id!==club||who.session.user_id!==who.account.user_id||
@@ -15,8 +24,9 @@ export async function remoteAgents(req,env,identity){
       const {trainee,agent,action}=await req.json();
       if(typeof trainee!=='string'||!/^[-\w]{1,120}$/.test(trainee)) return denied();
       if(action!=='list'){
-        if(!['dot','claude'].includes(agent)||!['enable','remove'].includes(action)) return denied();
-        const row=await store.updateRemotePermission(club,trainee,agent,who.account.user_id,action==='remove');
+        if(!['dot','claude'].includes(agent)||!['enable','book','remove'].includes(action)||
+          (action==='book'&&!sharedEnabled)) return denied();
+        const row=await store.updateRemotePermission(club,trainee,agent,who.account.user_id,action==='remove',action==='book');
         if(!row) return new Response(null,{status:409});
         handlers.delete(row.link);
       }
@@ -25,7 +35,7 @@ export async function remoteAgents(req,env,identity){
     }
     const consent=url.pathname==='/api/remote-consent';
     const link=consent?url.searchParams.get('remote'):url.pathname.split('/agents/')[1]?.split('/')[0];
-    const shared=link==='shared-dot'||link==='shared-claude';
+    const shared=/^(shared|actions)-(dot|claude)$/.test(link);
     if(!shared && (!link||!/^([a-f0-9]{8}-([a-f0-9]{4}-){3}[a-f0-9]{12})$/.test(link))) return denied();
     const prefix='/agents/'+link;
     if(!consent && ![prefix+'/mcp',prefix+'/connect/authorize',prefix+'/connect/token',

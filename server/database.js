@@ -64,6 +64,7 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
       link uuid UNIQUE NOT NULL DEFAULT gen_random_uuid(), changed_by text NOT NULL,
       changed_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(club_id,trainee,agent)
     );
+    ALTER TABLE remote_agent_access ADD COLUMN IF NOT EXISTS booking boolean NOT NULL DEFAULT false;
     CREATE TABLE IF NOT EXISTS connect_access (
       club_id text PRIMARY KEY,
       generation text NOT NULL,
@@ -222,6 +223,10 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
   };
   return {
     supportsAtomicAccountIdentitySync: true,
+    async changeRemoteBooking(clubId, actorId, input, expectedRevision, grant) {
+      if (!grant?.link || !grant.agent || !grant.live()) return {rejected:true};
+      return commitCalendarBooking(pool, clubId, actorId, input, writeBookingState, expectedRevision, grant);
+    },
     async changeCalendarBooking(clubId, actorId, input, expectedRevision) {
       return commitCalendarBooking(pool, clubId, actorId, input, writeBookingState, expectedRevision);
     },
@@ -464,18 +469,18 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
       return rows[0];
     },
     async remotePermissions(club,trainee){
-      const {rows}=await pool.query('SELECT agent,link FROM remote_agent_access WHERE club_id=$1 AND trainee=$2',[club,trainee]);
+      const {rows}=await pool.query('SELECT agent,link,booking FROM remote_agent_access WHERE club_id=$1 AND trainee=$2',[club,trainee]);
       return rows;
     },
-    async updateRemotePermission(club,trainee,agent,manager,remove){
+    async updateRemotePermission(club,trainee,agent,manager,remove,booking=false){
       const {rows}=await pool.query(remove
         ? `DELETE FROM remote_agent_access WHERE club_id=$1 AND trainee=$2 AND agent=$3
           AND EXISTS(SELECT 1 FROM auth_accounts WHERE club_id=$1 AND user_id=$4 AND role='MANAGER') RETURNING link`
-        : `INSERT INTO remote_agent_access(club_id,trainee,agent,changed_by)
-          SELECT $1,$2,$3,$4
+        : `INSERT INTO remote_agent_access(club_id,trainee,agent,changed_by,booking)
+          SELECT $1,$2,$3,$4,$5
           WHERE EXISTS(SELECT 1 FROM auth_accounts WHERE club_id=$1 AND user_id=$4 AND role='MANAGER')
           AND EXISTS(SELECT 1 FROM auth_accounts WHERE club_id=$1 AND user_id=$2 AND role='TRAINEE')
-          ON CONFLICT DO NOTHING RETURNING link`,[club,trainee,agent,manager]);
+          ON CONFLICT DO NOTHING RETURNING link`,[club,trainee,agent,manager,...(remove?[]:[booking])]);
       return rows[0];
     },
     async getConnectAccess(club) {

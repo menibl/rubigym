@@ -5,18 +5,24 @@ export function AgentConsent({userId,name}:{userId:string;name:string}) {
   const remote=new URLSearchParams(window.location.search).get('remote');
   const [state,setState]=useState<{agent?:string;active:boolean;pending?:boolean;booking?:boolean}>();
   const [busy,setBusy]=useState(true);
-  const [error,setError]=useState(false);
+  const [error,setError]=useState('');
   const submitting=useRef(false);
   async function send(action:string) {
     const mutation=action!=='status';
     if(mutation && submitting.current) return;
     if(mutation) submitting.current=true;
     let redirecting=false;
+    setError('');
     setBusy(true);
     try {
       const response=await fetch(remote?'/api/remote-consent?remote='+encodeURIComponent(remote):'/api/connect-read',{method:'POST',cache:'no-store',redirect:'error',
         credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,userId,request,booking:state?.booking===true})});
-      if(!response.ok) throw Error();
+      if(!response.ok){
+        const reason=(await response.json().catch(()=>null))?.reason;
+        if(reason==='restart')return setError('בקשת החיבור פגה או לא נמצאה. פתחו בקשה חדשה מהסוכן ואשרו בתוך חמש דקות.');
+        if(reason==='permission')return setError('אין לחשבון זה הרשאה מתאימה לסוכן שנבחר. בדקו את סוג החיבור מול מנהל המועדון.');
+        throw Error();
+      }
       const data=await response.json();
       if(data.next) {
         const next=new URL(data.next);
@@ -29,7 +35,7 @@ export function AgentConsent({userId,name}:{userId:string;name:string}) {
       }
       if(typeof data.active!=='boolean') throw Error();
       setState(data);
-    } catch { setError(true); }
+    } catch { setError('לא ניתן לאמת את החיבור. בדקו את החשבון ואת כתובת השרת במסך BALY Connect.'); }
     finally {
       if(mutation && !redirecting) submitting.current=false;
       if(!submitting.current) setBusy(false);
@@ -38,7 +44,8 @@ export function AgentConsent({userId,name}:{userId:string;name:string}) {
   useEffect(()=>{void send('status');},[]);
   return <section dir="rtl" className="rounded-2xl border border-amber-400 p-4 space-y-3">
     <h2 className="font-bold">BALY Connect · {name}</h2>
-    {error ? <p role="alert">לא ניתן לאמת את החיבור. חזרו לחשבון ובדקו את מצב החיבור.</p> :
+    {error ? <div role="alert">{error} <a href="/" className="underline">חזרה לדף הבית</a>
+      <button type="button" className="p-3" disabled={busy} onClick={()=>send('status')}>בדיקת מצב בלבד</button></div> :
       !state ? <p>בודקים את הבקשה…</p> : <>
         {state.pending ? <>
           <p>האם לאפשר ל־{state.agent==='claude'?'Claude':'ChatGPT'} ולסוכנים המחוברים אליו לקרוא את המנוי והתוקף, ההרשמות וההמתנות הקרובות, יתרות אימונים ולוח המועדון למשך 15 דקות?</p>
