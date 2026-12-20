@@ -1,6 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assignTraineeFamily, recordedDiscount, traineePayments } from '../shared/admin-trainees.js';
+import { assignTraineeFamily, manageTraineeFamily, recordedDiscount, traineePayments } from '../shared/admin-trainees.js';
+
+test('admin can create a head alone and attach independent accounts with the payer first', () => {
+  const child = users()[1];
+  const head = {...child, id:'head', name:'Test Person'};
+  const input = [child, head, {...child,id:'other'}];
+  const created = manageTraineeFamily(input,'head',[]);
+  assert.equal(created[1].familyMembersCount,1);
+  const linked = manageTraineeFamily(created,'head',['child','other']);
+  assert.equal(linked[1].familyMembersCount,3);
+  assert.equal(linked[1].familyMemberPlans[0].memberId,'head');
+  assert.ok(linked[1].familyMemberPlans.every(p => p.participation === 'SKIP'));
+  assert.equal(linked[0].familyPayerId,'head');
+  assert.equal(linked[0].membershipExpiry,child.membershipExpiry);
+  assert.throws(() => manageTraineeFamily(linked,'child',[]));
+  assert.equal(child.familyId,undefined);
+});
+test('reject staff, other families, duplicates and overflow without partial links', () => {
+  const input = [...users(),{id:'staff',role:'ADMIN'},...Array.from({length:6},(_,i)=>({...users()[1],id:String(i)}))];
+  for (const ids of [['0','staff'],['0','payer'],['0','0'],['0','1','2','3','4','5']])
+    assert.throws(() => manageTraineeFamily(input,'child',ids));
+  assert.equal(input[3].familyId,undefined);
+});
 
 const users = () => [
   { id: 'payer', role: 'TRAINEE', name: 'ראש משפחה', familyId: 'fam', familyName: 'משפחה', isFamilyPayer: true, familyMemberPlans: [] },

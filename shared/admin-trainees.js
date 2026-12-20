@@ -1,6 +1,33 @@
 import { uniquePayments } from './payment-ledger.js';
 import { familySelectedPlans } from './family-multiple-plans.js';
 
+/** @param {any[]} users @param {string} id @param {string[]} additions */
+export function manageTraineeFamily(users, id, additions) {
+  const head = users.find(u => u.id === id && u.role === 'TRAINEE');
+  if (head?.isFamilyPayer && head.familyId && !additions.length) return users;
+  if (!head || (head.familyPayerId && head.familyPayerId !== id) || (head.familyId && !head.isFamilyPayer))
+    throw new Error('יש לבחור מתאמן עצמאי או ראש משפחה קיים.');
+  const familyId = head.familyId || 'fam-' + id;
+  if (users.some(u => u.id !== id && u.familyId === familyId && (!head.familyId || u.isFamilyPayer || u.familyPayerId !== id)))
+    throw new Error('שיוך המשפחה אינו תקין. יש לבדוק את המשפחה הקיימת.');
+  let next = head.isFamilyPayer && head.familyId ? users : users.map(u => u !== head ? u : {
+    ...u, familyId, isFamilyPayer: true, familyPayerId: undefined,
+    familyName: 'משפחת ' + head.name.trim().split(/\s+/).slice(1).join(' '),
+    familyMembersCount: 1,
+    familyMemberPlans: [{ memberId: id, memberName: head.name, membershipType: head.membershipType || 'OPEN_GYM',
+      participation: head.membershipStatus === 'ACTIVE' ? 'SKIP' : 'INCLUDED' }],
+  });
+  for (const memberId of additions) {
+    const member = next.find(u => u.id === memberId);
+    if (!member || member.role !== 'TRAINEE' || member.familyId || member.familyPayerId || member.isFamilyPayer)
+      throw new Error('ניתן לצרף רק מתאמנים עצמאיים. יש לבדוק את הבחירה מחדש.');
+    next = assignTraineeFamily(next, memberId, id);
+  }
+  return next.map(u => u.id !== id || !u.familyMemberPlans ? u : {
+    ...u, familyMemberPlans: [...u.familyMemberPlans.filter(p => p.memberId === id), ...u.familyMemberPlans.filter(p => p.memberId !== id)],
+  });
+}
+
 export const isTestPayment = payment => payment.isMock === true || /מדומה|בדיקה|\b(mock|test|demo)\b/i.test(String(payment.paymentMethod || ''));
 
 // Match the receipt's purchased plan, never the user's current label or catalog price.
