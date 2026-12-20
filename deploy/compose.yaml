@@ -20,6 +20,7 @@ services:
     environment:
       # Separate read-only pilot. Access still requires a per-member link and consent.
       BALY_REMOTE_PILOT_ORIGIN: https://balywellness.com
+      BALY_SHARED_READ_ENABLED: ${BALY_SHARED_READ_ENABLED:-true}
       # Backward-compatible defaults for installations created before the
       # marketing hostname settings were introduced.
       LANDING_DOMAIN: ${LANDING_DOMAIN:-home.${APP_DOMAIN}}

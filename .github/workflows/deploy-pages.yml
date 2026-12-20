@@ -51,6 +51,10 @@ jobs:
           pnpm exec esbuild connect/web.ts --bundle --format=esm --outfile=dist/connect/demo.js
           cp connect/index.html dist/connect/
           cp connect/SKILL.md dist/connect/
+          node connect/build-package.mjs "$BALY_STAGE"
+          (cd dist/connect/baly-staging && zip -qr ../baly-staging.zip plugin.json mcp.json skills)
+        env:
+          BALY_STAGE: https://balywellness.com
 
       - name: Validate static chat styles
         # Check the actual public bundle before publishing, not just TS sources.
