@@ -5,6 +5,8 @@ const choices = document.querySelector('#choices')!;
 const error = document.querySelector('#err')!;
 let demo = sandbox();
 function page(title: string) {
+  const notice=document.querySelector('main > small');
+  if(notice) notice.textContent='דמו של שיחה עם סוכן · ללא חיוב או הפעלת מנוי';
   document.querySelector('#question')!.textContent = title;
   error.textContent = '';
   choices.replaceChildren();
@@ -179,10 +181,13 @@ function permissions(){
 }
 function agents(){
   page('חיבור סוכן אישי');
+  const notice=document.querySelector('main > small');
+  if(notice) notice.textContent='הגדרת חיבור לחשבון האמיתי · למורשים בלבד';
   text('קריאה בלבד · המנוי שלי, ההרשמות שלי ולוח האימונים. נדרש אישור מהמועדון.');
   for(const [agent,label] of [['dot','ChatGPT / Dot'],['claude','Claude']]){
     button(label,()=>{
       page(label);
+      if(notice) notice.textContent='הגדרת חיבור לחשבון האמיתי · למורשים בלבד';
       const origin=(window as Window & {balyStage?:string}).balyStage;
       const claude=agent==='claude';
       if(!origin) text('תצוגה מקדימה בלבד · שרת הבדיקות עדיין לא מחובר. אין להזין פרטי כניסה.');
@@ -205,7 +210,7 @@ function agents(){
       text('2. בחרו OAuth ואז '+(claude?'Your own OAuth client':'User-Defined OAuth Client')+'. השאירו את הסוד ריק.');
       if(origin) copy('Client ID',claude?'baly-claude-pilot':'baly-chatgpt-pilot');
       if(!claude) text('Token endpoint auth method: none · Base scopes: baly.read');
-      text('3. לחצו Connect, היכנסו לאתר הבדיקות עם חשבון הדמה שלכם ואשרו קריאה בלבד ל־15 דקות.');
+      text('3. לאחר הפעלת השירות במועדון לחצו Connect, היכנסו לחשבון שלכם באתר BALY ואשרו קריאה בלבד ל־15 דקות.');
       if(origin){
         const a=document.createElement('a');
         a.href=claude?'https://claude.ai/':'https://chatgpt.com/';

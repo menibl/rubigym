@@ -6,7 +6,7 @@ const denied=()=>new Response(null,{status:404,headers:{'Cache-Control':'no-stor
 export async function remoteAgents(req,env,identity){
   try {
     const url=new URL(req.url), origin=env.BALY_REMOTE_PILOT_ORIGIN;
-    if((url.origin!==origin && url.origin!==env.BALY_SHARED_STAGING_ORIGIN) || url.protocol!=='https:' || !['GET','POST'].includes(req.method)) return denied();
+    if(url.origin!==origin || url.protocol!=='https:' || !['GET','POST'].includes(req.method)) return denied();
     const store=env.STATE_STORE,club=env.CLUB_ID||'baly-wellness';
     if(url.pathname==='/api/admin/remote-agents'){
       const who=await identity();
@@ -20,7 +20,8 @@ export async function remoteAgents(req,env,identity){
         if(!row) return new Response(null,{status:409});
         handlers.delete(row.link);
       }
-      return Response.json(await store.remotePermissions(club,trainee),{headers:{'Cache-Control':'no-store'}});
+      const rows=await store.remotePermissions(club,trainee);
+      return Response.json(rows.map(row=>({...row,shared:env.BALY_SHARED_READ_ENABLED==='true'})),{headers:{'Cache-Control':'no-store'}});
     }
     const consent=url.pathname==='/api/remote-consent';
     const link=consent?url.searchParams.get('remote'):url.pathname.split('/agents/')[1]?.split('/')[0];

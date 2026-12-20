@@ -16,7 +16,7 @@ test('parallel fixture grants, client redirects, account boundaries and selectiv
   const link='aaaaaaaa-bbbb-cccc-dddd-123456789012';
   let enabled=true;
   const blocked=new Set();
-  const remoteEnv={BALY_REMOTE_PILOT_ORIGIN:origin,BALY_SHARED_STAGING_ORIGIN:origin,CLUB_ID:'fixture',STATE_STORE:{...store,
+  const remoteEnv={BALY_REMOTE_PILOT_ORIGIN:origin,BALY_SHARED_READ_ENABLED:'true',CLUB_ID:'fixture',STATE_STORE:{...store,
     remotePermissions:async(_,id)=>users.some(u=>u.id===id)?['dot','claude'].filter(a=>!blocked.has(id+a)).map(agent=>({agent,link:id+agent})):[],
     remoteLink:async(_,key)=>enabled&&key===link?{agent:'claude',trainee:'two'}:null}};
   async function login(id,agent,mode,remote=false){
@@ -71,8 +71,15 @@ test('parallel fixture grants, client redirects, account boundaries and selectiv
   assert.equal((await first.rpc('tools/call')).status,404);
   assert.equal((await second.rpc('tools/call')).status,200);
   assert.equal((await third.rpc('tools/call')).status,200);
-  delete remoteEnv.BALY_SHARED_STAGING_ORIGIN;
+  blocked.delete('onedot');
+  const originalPermissions=remoteEnv.STATE_STORE.remotePermissions;
+  remoteEnv.STATE_STORE.remotePermissions=async(club,id)=>(await originalPermissions(club,id)).map(r=>
+    id==='one'&&r.agent==='dot'?{...r,link:'replacement'}:r);
+  assert.equal((await first.rpc('tools/call')).status,404);
+  delete remoteEnv.BALY_SHARED_READ_ENABLED;
   assert.equal((await third.rpc('tools/list')).status,404);
+  enabled=true;
+  assert.equal((await remote.rpc('tools/call')).status,200);
   access.stop();
   assert.equal((await c.rpc('tools/call')).status,403);
 });

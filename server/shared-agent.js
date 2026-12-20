@@ -1,14 +1,14 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {createReadConnection} from './connect-read.js';
 
-// Single-process staging pilot. One isolated authorization flow per consent.
+// Separate from the legacy /mcp worker. One authorization flow per consent.
 const flows=new Map();
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const deny=()=>new Response(null,{status:404,headers:{'Cache-Control':'no-store'}});
 
 export async function sharedAgent(req,env,identity,link,consent){
   const url=new URL(req.url), origin=url.origin;
-  if(origin!==env.BALY_SHARED_STAGING_ORIGIN || /(^|\.)balywellness\.com$/.test(url.hostname)) return deny();
+  if(origin!==env.BALY_REMOTE_PILOT_ORIGIN || env.BALY_SHARED_READ_ENABLED!=='true') return deny();
   const club=env.CLUB_ID||'baly-wellness',store=env.STATE_STORE,agent=link.slice(7);
   const prefix='/agents/'+link;
   const key=(kind,value)=>JSON.stringify([origin,club,agent,kind,digest(value||'')]);
@@ -17,6 +17,7 @@ export async function sharedAgent(req,env,identity,link,consent){
   const authorize=url.pathname===prefix+'/connect/authorize';
   const exchange=url.pathname===prefix+'/connect/token';
   const bearer=req.headers.get('authorization')?.match(/^Bearer ([\w-]{43})$/i)?.[1];
+  if(authorize && req.headers.has('authorization')) return deny();
   let flow,lookup,who,body;
   if(req.method==='POST'){
     body=await req.clone().text();
@@ -29,10 +30,13 @@ export async function sharedAgent(req,env,identity,link,consent){
     const input=JSON.parse(body);
     if(input.userId!==who.account.user_id) return deny();
     lookup=key('pending',input.request);
-    if(!input.request && ['status','revoke'].includes(input.action)) lookup=key('active',input.userId);
+    if(input.action==='revoke'||(!input.request && input.action==='status')) lookup=key('active',input.userId);
     req=new Request(origin+'/api/connect-read',{method:'POST',headers:req.headers,body});
   }else if(exchange) lookup=key('code',new URLSearchParams(body).get('code'));
-  else if(bearer) lookup=key('token',bearer);
+  else if(bearer){
+    const tokenKey=key('token',bearer);
+    if(flows.has(tokenKey)) lookup=tokenKey;
+  }
   if(lookup) flow=flows.get(lookup);
   if(!flow){
     if(consent||exchange) return deny();
@@ -47,10 +51,10 @@ export async function sharedAgent(req,env,identity,link,consent){
     flow.link=grant.link;
   }
   const valid=async()=>!flow.id || (await store.remotePermissions(club,flow.id)).some(r=>r.agent===agent&&r.link===flow.link);
-  if(!await valid()) return deny();
+  if(!await valid() || (lookup && flows.get(lookup)!==flow)) return deny();
   const response=await flow.handle(req,{STATE_STORE:store,CLUB_ID:club,BALY_MCP_MODE:'private-read',
     BALY_CONNECT_TRAINEE_ID:flow.id||'pending',BALY_MCP_ORIGIN:origin,remotePrefix:prefix,sharedFlow:flow.nonce},async()=>who);
-  if(!await valid()) return deny();
+  if(!await valid() || (lookup && flows.get(lookup)!==flow)) return deny();
   if(authorize && !lookup && response.status===303){
     flows.set(key('pending',new URL(response.headers.get('location')).searchParams.get('request')),flow);
   }else if(consent && response.ok){

@@ -54,7 +54,7 @@ jobs:
           node connect/build-package.mjs "$BALY_STAGE"
           (cd dist/connect/baly-staging && zip -qr ../baly-staging.zip plugin.json mcp.json skills)
         env:
-          BALY_STAGE: ${{ vars.BALY_SHARED_STAGING_ORIGIN }}
+          BALY_STAGE: https://balywellness.com
 
       - name: Validate static chat styles
         # Check the actual public bundle before publishing, not just TS sources.
