@@ -12,12 +12,12 @@ export function ConnectAccess({users}:{users:User[]}) {
   const candidates = users.filter(u=>u.role===UserRole.TRAINEE && !u.registrationIncomplete);
   const current = candidates.find(u=>u.id===access?.trainee);
   const selected = candidates.find(u=>u.id===choice);
-  const [links,setLinks]=useState<{agent:string;link:string;shared?:boolean}[]>();
+  const [links,setLinks]=useState<{agent:string;link:string;shared?:boolean;booking?:boolean}[]>();
   const [remoteId,setRemoteId]=useState('');
   async function remote(action='list',agent=''){
     const choice=remoteId,selected=candidates.find(u=>u.id===choice);
     if(!choice||busy||!selected) return;
-    if(action!=='list'&&!window.confirm(label(selected)+' · '+agent+' · '+(action==='enable'?'אישור קריאה בלבד':'ניתוק'))) return;
+    if(action!=='list'&&!window.confirm(label(selected)+' · '+agent+' · '+(action==='enable'?'אישור קריאה בלבד':action==='book'?'לאפשר קריאה, הרשמה וביטול אימונים לאחר אישור המתאמן?':'ניתוק'))) return;
     setBusy(true);
     setLinks(undefined);
     try{
@@ -80,7 +80,8 @@ export function ConnectAccess({users}:{users:User[]}) {
         {access.trainee && <button type="button" disabled={busy} onClick={()=>sync(null)}
           className="rounded-xl border border-red-400 p-3 text-red-200">השבתה וניתוק</button>}
       </>}
-      <details className="border-t pt-3"><summary>פיילוט נפרד · חיבורים מרחוק לקריאה בלבד</summary>
+      <details className="border-t pt-3"><summary>חיבורים מרחוק · הרשאות לפי מתאמן וסוכן</summary>
+        <p>לשינוי הרשאה יש לנתק ולבחור מחדש. קישורים אישיים הם לקריאה בלבד.</p>
         <select disabled={busy} value={remoteId} aria-label="מתאמן לחיבור מרחוק" className="my-2 w-full bg-slate-800 p-2"
           onChange={e=>{setLinks(undefined);setRemoteId(e.target.value);}}>
           <option value="">בחירת מתאמן</option>
@@ -91,12 +92,13 @@ export function ConnectAccess({users}:{users:User[]}) {
           const row=links.find(x=>x.agent===agent);
           return <div key={agent} className="py-3">
             <button type="button" disabled={busy} className="text-amber-300" onClick={()=>remote(row?'remove':'enable',agent)}>
-              {agent} · {row?'ניתוק':'יצירת קישור אישי'}</button>
+              {agent==='dot'?'ChatGPT / Dot':'Claude'} · {row?'ניתוק':'אישור קריאה בלבד'}</button>
+            {!row && <button type="button" disabled={busy} className="block rounded-xl border p-2" onClick={()=>remote('book',agent)}>אישור קריאה, הרשמה וביטול אימונים</button>}
             {row && <input readOnly dir="ltr" className="w-full bg-slate-800 p-2" onFocus={e=>e.target.select()}
               value={window.location.origin+'/agents/'+row.link+'/mcp'}/>}
-            {row?.shared && <label>כתובת משותפת לכל המתאמנים המורשים · קריאה בלבד
+            {row?.shared && <label>כתובת משותפת · {row.booking?'קריאה, הרשמה וביטול':'קריאה בלבד'}
               <input readOnly dir="ltr" className="w-full bg-slate-800 p-2" onFocus={e=>e.target.select()}
-                value={window.location.origin+'/agents/shared-'+agent+'/mcp'}/>
+                value={window.location.origin+'/agents/'+(row.booking?'actions-':'shared-')+agent+'/mcp'}/>
             </label>}
           </div>;
         })}
