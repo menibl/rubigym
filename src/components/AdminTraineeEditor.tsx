@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Gender, User, UserRole } from '../types';
-import { assignTraineeFamily } from '../../shared/admin-trainees.js';
+import { assignTraineeFamily, manageTraineeFamily } from '../../shared/admin-trainees.js';
 import { prepareProfileImage } from '../utils/profileImage';
 import { hasFullPersonName } from '../../shared/person-name.js';
 import { validateUsernameChange } from '../../shared/username-change.js';
@@ -11,6 +11,14 @@ export function AdminTraineeEditor({ user, users, onSave, onClose }: {
 }) {
   const [draft, setDraft] = useState({ name: user.name, username: user.username || '', email: user.email || '', phone: user.phone || '', gender: user.gender || Gender.ALL, birthDate: user.birthDate || '', payerId: user.familyPayerId || (user.isFamilyPayer ? user.id : '') });
   const [error, setError] = useState('');
+  const [selected, setSelected] = useState<string[]>([]);
+  const [query, setQuery] = useState('');
+  const existing = users.filter(m => m.id !== user.id && user.familyId && m.familyId === user.familyId);
+  const count = 1 + existing.length + selected.length;
+  const search = query.trim().toLowerCase();
+  const matches = search ? users.filter(m => m.role === UserRole.TRAINEE && m.id !== user.id &&
+    !m.familyId && !m.familyPayerId && !m.isFamilyPayer && !selected.includes(m.id) &&
+    [m.name, m.username, m.phone].some(field => field?.toLowerCase().includes(search))).slice(0, 8) : [];
   const [imageUrl, setImageUrl] = useState(user.imageUrl);
   const [imageProcessing, setImageProcessing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -35,7 +43,9 @@ export function AdminTraineeEditor({ user, users, onSave, onClose }: {
       if (birth && (!Number.isFinite(birth.getTime()) || birth > today)) throw new Error('תאריך הלידה אינו תקין.');
       const age = birth ? today.getFullYear() - birth.getFullYear() - (today.getMonth() < birth.getMonth() || (today.getMonth() === birth.getMonth() && today.getDate() < birth.getDate()) ? 1 : 0) : user.age;
       const updated = users.map(member => member.id === user.id ? { ...member, imageUrl, name: draft.name.trim(), username: draft.username.trim(), email: draft.email.trim().toLowerCase(), phone: normalizedPhone, gender: draft.gender, birthDate: draft.birthDate || undefined, age } : member);
-      const linked = assignTraineeFamily(updated, user.id, draft.payerId);
+      const linked = draft.payerId === user.id
+        ? manageTraineeFamily(updated, user.id, selected)
+        : assignTraineeFamily(updated, user.id, draft.payerId);
       const edited = linked.find(member => member.id === user.id);
       if (draft.email && linked.some(member => member.id !== user.id && member.role !== UserRole.CALENDAR_VIEWER && member.email?.toLowerCase() === draft.email.trim().toLowerCase() && (!edited.familyId || member.familyId !== edited.familyId))) throw new Error('כתובת הדוא״ל שייכת למשתמש מחוץ למשפחה.');
       setSaving(true);
@@ -75,7 +85,27 @@ export function AdminTraineeEditor({ user, users, onSave, onClose }: {
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         {(['name', 'username', 'email', 'phone', 'birthDate'] as const).map(key => <label key={key} className="text-sm">{{ name: 'שם מלא לחשבונית — פרטי ומשפחה', username: 'שם משתמש לכניסה — ניתן לשינוי', email: 'דוא״ל', phone: 'טלפון', birthDate: 'תאריך לידה' }[key]}<input required={key === 'name' || key === 'username'} autoComplete={key === 'username' ? 'off' : undefined} type={key === 'email' ? 'email' : key === 'phone' ? 'tel' : key === 'birthDate' ? 'date' : 'text'} value={draft[key]} onChange={event => setDraft({ ...draft, [key]: event.target.value })} className="mt-1 w-full rounded-xl border p-3" /></label>)}
         <label>מין<select value={draft.gender} onChange={event => setDraft({ ...draft, gender: event.target.value as Gender })} className="mt-1 w-full rounded-xl border p-3"><option value={Gender.ALL}>לא הוגדר</option><option value={Gender.MALE}>זכר</option><option value={Gender.FEMALE}>נקבה</option></select></label>
-        <label className="sm:col-span-2">שיוך למשפחה — הגורם המשלם<select value={draft.payerId} onChange={event => setDraft({ ...draft, payerId: event.target.value })} className="mt-1 w-full rounded-xl border p-3"><option value="">ללא משפחה — משלם עצמאי</option>{users.filter(member => member.isFamilyPayer && member.familyId).map(payer => <option key={payer.id} value={payer.id}>{payer.familyName || 'משפחה'} — {payer.name}</option>)}</select></label>
+        <label className="sm:col-span-2">שיוך למשפחה — הגורם המשלם
+          <select value={draft.payerId} onChange={event => { setSelected([]); setQuery(''); setDraft({ ...draft, payerId: event.target.value }); }} className="mt-1 w-full rounded-xl border p-3">
+            <option value="">ללא משפחה — משלם עצמאי</option>
+            {(user.isFamilyPayer || (!user.familyId && !user.familyPayerId)) && <option value={user.id}>ראש משפחה (משלם) — {user.name}</option>}
+            {users.filter(m => m.id !== user.id && m.isFamilyPayer && m.familyId).map(payer => <option key={payer.id} value={payer.id}>{payer.familyName || 'משפחה'} — {payer.name}</option>)}
+          </select>
+        </label>
+        {draft.payerId === user.id && <fieldset className="sm:col-span-2 space-y-2 rounded-xl border p-3">
+          <legend>בני המשפחה · {count}/6 כולל ראש המשפחה</legend>
+          {existing.map(m => <div key={m.id}>{m.name}</div>)}
+          {selected.map(id => <div key={id} className="flex justify-between">{users.find(m => m.id === id)?.name}
+            <button type="button" onClick={() => setSelected(selected.filter(v => v !== id))}>הסרה מהבחירה</button></div>)}
+          {count < 6 && <label className="block">צירוף מתאמן קיים
+            <input className="mt-1 w-full rounded-xl border p-3" placeholder="שם, טלפון או שם משתמש" value={query}
+              onKeyDown={e => { if (e.key === 'Enter') e.preventDefault(); }} onChange={e => setQuery(e.target.value)} />
+          </label>}
+          {search && !matches.length && <p>לא נמצאו מתאמנים עצמאיים מתאימים.</p>}
+          {count < 6 && matches.map(m => <button type="button" key={m.id} className="block w-full rounded-xl border p-3 text-right"
+            onClick={() => { setSelected([...selected, m.id]); setQuery(''); }}>+ {m.name} · {m.username || m.phone}</button>)}
+          <p className="text-sm">לאחר השמירה ראש המשפחה יוכל לנהל את המסלולים של בני המשפחה.</p>
+        </fieldset>}
       </div>
       <p className="mt-3 text-sm">השם המלא משמש לחשבוניות חדשות. שם המשתמש משמש לכניסה בלבד; שינויו אינו משנה סיסמה, תשלומים או מנויים. יש לעדכן את המתאמן בשם המשתמש החדש. חשבוניות ודפי תשלום שכבר נוצרו ופרטי הוראות קבע קיימות ברווחית אינם משתנים כאן.</p>
       <p className="mt-2 text-sm">עריכת סטטוס ותוקף המנוי נמצאת ב״פעולות מסלול, תשלום ומחיקה״ ברשימת המתאמנים.</p>
