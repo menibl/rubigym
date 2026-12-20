@@ -15,13 +15,16 @@ test('parallel fixture grants, client redirects, account boundaries and selectiv
   const {access,connection}=stagingPilot(['one','two'],store);
   const link='aaaaaaaa-bbbb-cccc-dddd-123456789012';
   let enabled=true;
-  const remoteEnv={BALY_REMOTE_PILOT_ORIGIN:origin,CLUB_ID:'fixture',STATE_STORE:{...store,
+  const blocked=new Set();
+  const remoteEnv={BALY_REMOTE_PILOT_ORIGIN:origin,BALY_SHARED_STAGING_ORIGIN:origin,CLUB_ID:'fixture',STATE_STORE:{...store,
+    remotePermissions:async(_,id)=>users.some(u=>u.id===id)?['dot','claude'].filter(a=>!blocked.has(id+a)).map(agent=>({agent,link:id+agent})):[],
     remoteLink:async(_,key)=>enabled&&key===link?{agent:'claude',trainee:'two'}:null}};
   async function login(id,agent,mode,remote=false){
     if(!remote) access.set(id,agent,mode);
-    const prefix=remote?'/agents/'+link:'';
+    const target=remote==='shared'?'shared-'+agent:link;
+    const prefix=remote?'/agents/'+target:'';
     const route=remote?(req,identity)=>remoteAgents(req,remoteEnv,identity):connection(id,agent);
-    const call=(path,options,who=id)=>route(new Request(origin+(remote&&path==='/api/connect-read'?'/api/remote-consent?remote='+link:prefix+path),options),async()=>({session:session(who),account:account(who)}));
+    const call=(path,options,who=id)=>route(new Request(origin+(remote&&path==='/api/connect-read'?'/api/remote-consent?remote='+target:prefix+path),options),async()=>({session:session(who),account:account(who)}));
     const claude=agent==='claude';
     const code_verifier='v'.repeat(64);
     const common={client_id:claude?'baly-claude-pilot':'baly-chatgpt-pilot',resource:origin+prefix+'/mcp',
@@ -58,6 +61,18 @@ test('parallel fixture grants, client redirects, account boundaries and selectiv
   assert.equal((await remote.rpc('tools/call')).status,200);
   enabled=false;
   assert.equal((await remote.rpc('tools/call')).status,404);
+  const [first,second,third]=await Promise.all([login('one','dot','read','shared'),login('two','dot','read','shared'),login('one','claude','read','shared')]);
+  for(const [x,expected] of [[first,'OPEN_GYM'],[second,'GROUP_MONTHLY'],[third,'OPEN_GYM']]){
+    const result=await (await x.rpc('tools/call')).json();
+    assert.equal(JSON.parse(result.result.content[0].text).primary,expected);
+  }
+  assert.equal((await third.rpc('tools/call',first.bearer)).status,401);
+  blocked.add('onedot');
+  assert.equal((await first.rpc('tools/call')).status,404);
+  assert.equal((await second.rpc('tools/call')).status,200);
+  assert.equal((await third.rpc('tools/call')).status,200);
+  delete remoteEnv.BALY_SHARED_STAGING_ORIGIN;
+  assert.equal((await third.rpc('tools/list')).status,404);
   access.stop();
   assert.equal((await c.rpc('tools/call')).status,403);
 });

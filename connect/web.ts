@@ -177,8 +177,52 @@ function permissions(){
   button('ניתוק כל חיבורי הדמה',()=>{access.stop();permissions();});
   back();
 }
+function agents(){
+  page('חיבור סוכן אישי');
+  text('קריאה בלבד · המנוי שלי, ההרשמות שלי ולוח האימונים. נדרש אישור מהמועדון.');
+  for(const [agent,label] of [['dot','ChatGPT / Dot'],['claude','Claude']]){
+    button(label,()=>{
+      page(label);
+      const origin=(window as Window & {balyStage?:string}).balyStage;
+      const claude=agent==='claude';
+      if(!origin) text('תצוגה מקדימה בלבד · שרת הבדיקות עדיין לא מחובר. אין להזין פרטי כניסה.');
+      text(claude?'1. בחרו Connectors ← Add custom connector.':'1. בחרו Plugins ← Add custom MCP server. אם הותקן תוסף BALY Wellness · Staging, בחרו אותו ודלגו לשלב 3.');
+      function copy(title:string,value:string){
+        const field=document.createElement('input');
+        field.readOnly=true;
+        field.dir='ltr';
+        field.value=value;
+        field.setAttribute('aria-label',title);
+        choices.append(field);
+        const b=button('העתקת '+title,()=>{
+          field.select();
+          navigator.clipboard.writeText(value).then(()=>b.textContent='הועתק ✓',()=>b.textContent='העתיקו את הערך המסומן');
+        });
+        b.style.background='#dbb976';
+        b.style.color='#161922';
+      }
+      if(origin) copy('כתובת השרת',origin+'/agents/shared-'+agent+'/mcp');
+      text('2. בחרו OAuth ואז '+(claude?'Your own OAuth client':'User-Defined OAuth Client')+'. השאירו את הסוד ריק.');
+      if(origin) copy('Client ID',claude?'baly-claude-pilot':'baly-chatgpt-pilot');
+      if(!claude) text('Token endpoint auth method: none · Base scopes: baly.read');
+      text('3. לחצו Connect, היכנסו לאתר הבדיקות עם חשבון הדמה שלכם ואשרו קריאה בלבד ל־15 דקות.');
+      if(origin){
+        const a=document.createElement('a');
+        a.href=claude?'https://claude.ai/':'https://chatgpt.com/';
+        a.target='_blank';a.rel='noopener noreferrer';a.style.color='#dbb976';
+        a.textContent='פתיחת '+label;
+        choices.append(a);
+      }
+      text('בדיקה בשיחה חדשה: ״מה המנוי שלי ולאילו אימונים אני רשום?״');
+      button('בחירת סוכן אחר',agents);
+      back();
+    });
+  }
+  back();
+}
 function menu() {
   page('איך אפשר לעזור?');
+  button('חיבור סוכן אישי',agents);
   button('ניהול הרשאות · Dot ו־Claude',permissions);
   button('הרשמה לאימון', categories);
   button('האימונים שלי · שינוי וביטול', mine);
@@ -305,4 +349,4 @@ function mine() {
   button('הרשמה לאימון נוסף',categories);
   back();
 }
-menu();
+if(location.hash==='#agents') agents(); else menu();

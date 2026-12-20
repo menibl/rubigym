@@ -1,0 +1,7 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "baly-staging",
+  "version": "0.1.0",
+  "description": "BALY Wellness staging: read your plan, bookings and schedule.",
+  "extensions": {"com.openai":{"interface":{"displayName":"BALY Wellness · Staging","shortDescription":"מנוי ואימונים · קריאה בלבד"}}}
+}

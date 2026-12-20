@@ -1,11 +1,12 @@
 import {createReadConnection} from './connect-read.js';
+import {sharedAgent} from './shared-agent.js';
 
 const handlers=new Map();
 const denied=()=>new Response(null,{status:404,headers:{'Cache-Control':'no-store'}});
 export async function remoteAgents(req,env,identity){
   try {
     const url=new URL(req.url), origin=env.BALY_REMOTE_PILOT_ORIGIN;
-    if(url.origin!==origin || url.protocol!=='https:' || !['GET','POST'].includes(req.method)) return denied();
+    if((url.origin!==origin && url.origin!==env.BALY_SHARED_STAGING_ORIGIN) || url.protocol!=='https:' || !['GET','POST'].includes(req.method)) return denied();
     const store=env.STATE_STORE,club=env.CLUB_ID||'baly-wellness';
     if(url.pathname==='/api/admin/remote-agents'){
       const who=await identity();
@@ -23,10 +24,12 @@ export async function remoteAgents(req,env,identity){
     }
     const consent=url.pathname==='/api/remote-consent';
     const link=consent?url.searchParams.get('remote'):url.pathname.split('/agents/')[1]?.split('/')[0];
-    if(!link||!/^([a-f0-9]{8}-([a-f0-9]{4}-){3}[a-f0-9]{12})$/.test(link)) return denied();
+    const shared=link==='shared-dot'||link==='shared-claude';
+    if(!shared && (!link||!/^([a-f0-9]{8}-([a-f0-9]{4}-){3}[a-f0-9]{12})$/.test(link))) return denied();
     const prefix='/agents/'+link;
     if(!consent && ![prefix+'/mcp',prefix+'/connect/authorize',prefix+'/connect/token',
       '/.well-known/oauth-protected-resource'+prefix+'/mcp','/.well-known/oauth-authorization-server'+prefix].includes(url.pathname)) return denied();
+    if(shared) return await sharedAgent(req,env,identity,link,consent);
     const row=await store.remoteLink(club,link);
     if(!row) return denied();
     if(!handlers.has(link)){
