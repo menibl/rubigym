@@ -12,7 +12,7 @@ export function ConnectAccess({users}:{users:User[]}) {
   const candidates = users.filter(u=>u.role===UserRole.TRAINEE && !u.registrationIncomplete);
   const current = candidates.find(u=>u.id===access?.trainee);
   const selected = candidates.find(u=>u.id===choice);
-  const [links,setLinks]=useState<{agent:string;link:string}[]>();
+  const [links,setLinks]=useState<{agent:string;link:string;shared?:boolean}[]>();
   const [remoteId,setRemoteId]=useState('');
   async function remote(action='list',agent=''){
     const choice=remoteId,selected=candidates.find(u=>u.id===choice);
@@ -94,6 +94,10 @@ export function ConnectAccess({users}:{users:User[]}) {
               {agent} · {row?'ניתוק':'יצירת קישור אישי'}</button>
             {row && <input readOnly dir="ltr" className="w-full bg-slate-800 p-2" onFocus={e=>e.target.select()}
               value={window.location.origin+'/agents/'+row.link+'/mcp'}/>}
+            {row?.shared && <label>כתובת משותפת לכל המתאמנים המורשים · קריאה בלבד
+              <input readOnly dir="ltr" className="w-full bg-slate-800 p-2" onFocus={e=>e.target.select()}
+                value={window.location.origin+'/agents/shared-'+agent+'/mcp'}/>
+            </label>}
           </div>;
         })}
       </details>

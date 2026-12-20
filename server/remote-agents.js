@@ -1,4 +1,5 @@
 import {createReadConnection} from './connect-read.js';
+import {sharedAgent} from './shared-agent.js';
 
 const handlers=new Map();
 const denied=()=>new Response(null,{status:404,headers:{'Cache-Control':'no-store'}});
@@ -19,14 +20,17 @@ export async function remoteAgents(req,env,identity){
         if(!row) return new Response(null,{status:409});
         handlers.delete(row.link);
       }
-      return Response.json(await store.remotePermissions(club,trainee),{headers:{'Cache-Control':'no-store'}});
+      const rows=await store.remotePermissions(club,trainee);
+      return Response.json(rows.map(row=>({...row,shared:env.BALY_SHARED_READ_ENABLED==='true'})),{headers:{'Cache-Control':'no-store'}});
     }
     const consent=url.pathname==='/api/remote-consent';
     const link=consent?url.searchParams.get('remote'):url.pathname.split('/agents/')[1]?.split('/')[0];
-    if(!link||!/^([a-f0-9]{8}-([a-f0-9]{4}-){3}[a-f0-9]{12})$/.test(link)) return denied();
+    const shared=link==='shared-dot'||link==='shared-claude';
+    if(!shared && (!link||!/^([a-f0-9]{8}-([a-f0-9]{4}-){3}[a-f0-9]{12})$/.test(link))) return denied();
     const prefix='/agents/'+link;
     if(!consent && ![prefix+'/mcp',prefix+'/connect/authorize',prefix+'/connect/token',
       '/.well-known/oauth-protected-resource'+prefix+'/mcp','/.well-known/oauth-authorization-server'+prefix].includes(url.pathname)) return denied();
+    if(shared) return await sharedAgent(req,env,identity,link,consent);
     const row=await store.remoteLink(club,link);
     if(!row) return denied();
     if(!handlers.has(link)){

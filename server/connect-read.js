@@ -75,7 +75,7 @@ export function createReadConnection(clock=Date.now,agent='dot') {
       const resource=issuer+'/mcp';
       const pilot=typeof env.agentAction==='function';
       const scopes=pilot?[scope,bookingScope]:[scope];
-      const context=JSON.stringify([issuer,club,id]);
+      const context=JSON.stringify([issuer,club,env.sharedFlow||id]);
       if (binding!==context) { pending.clear(); grant=undefined; binding=context; }
       const now=clock();
       for (const [key,v] of pending) if (v.until<=now) pending.delete(key);
