@@ -2,14 +2,14 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "baly-connect",
   "version": "2.0.0",
-  "description": "Manage BALY Wellness training and review membership options.",
+  "description": "Manage existing BALY Wellness workout bookings.",
   "extensions": {
     "com.openai": {
       "interface": {
         "displayName": "BALY Connect",
-        "shortDescription": "Workouts and membership plans",
+        "shortDescription": "Workout schedules and bookings",
         "category": "Other",
-        "longDescription": "For BALY Wellness members: check schedules, book or cancel training, review linked family plans and prepare membership requests. Confirm purchases and pay only on BALY’s website.",
+        "longDescription": "For current BALY Wellness members: view training times, check bookings and book or cancel an eligible workout.",
         "defaultPrompt": [
           "What is my current plan?",
           "Which workouts am I signed up for?",
@@ -21,11 +21,9 @@
           "What is my current plan?",
           "Which workouts am I signed up for?",
           "Show the club schedule.",
-          "What plans can I choose for my family?",
-          "Prepare a personal Open Gym purchase for me."
+          "Which Open Gym slots are available tomorrow?",
+          "Book tomorrow’s 10:00 Open Gym for me."
         ],
-        "commerce": true,
-        "commerce_description": "Members can prepare individual or family membership purchases. Confirmation and checkout take place outside chat on BALY Wellness.",
         "test_cases": {
           "positive": [
             {
@@ -47,16 +45,16 @@
               "description": "Use a synthetic BALY family head with a confirmed booking, active plan, linked child and available Open Gym offer. List only returned starts; do not claim availability or book."
             },
             {
-              "prompt": "What plans can I choose for my family?",
-              "tools_triggered": "read_purchase_options",
-              "expected_behavior": "For the demo family head show only linked members and returned plan options.",
-              "description": "Use a synthetic BALY family head with a confirmed booking, active plan, linked child and available Open Gym offer. For the demo family head show only linked members and returned plan options."
+              "prompt": "Which Open Gym slots are available tomorrow?",
+              "tools_triggered": "list_training_slots",
+              "expected_behavior": "Use tomorrow in Israel as date; show only returned Open Gym slots. Do not book.",
+              "description": "Synthetic eligible member, isolated calendar with one open 10:00 Open Gym slot tomorrow. Use tomorrow in Israel as date; show only returned Open Gym slots. Do not book."
             },
             {
-              "prompt": "Prepare a personal Open Gym purchase for me.",
-              "tools_triggered": "read_purchase_options, prepare_purchase",
-              "expected_behavior": "Use kind PERSONAL, member self and returned OPEN_GYM plan. Show the private review link only. No charge.",
-              "description": "Use a synthetic BALY family head with a confirmed booking, active plan, linked child and available Open Gym offer. Use kind PERSONAL, member self and returned OPEN_GYM plan. Show the private review link only. No charge."
+              "prompt": "Book tomorrow’s 10:00 Open Gym for me.",
+              "tools_triggered": "list_training_slots, book_training",
+              "expected_behavior": "Use tomorrow in Israel and the unique 10:00 slot reference. Report booked only if confirmed, otherwise state the actual result.",
+              "description": "Synthetic eligible member, isolated calendar with one open 10:00 Open Gym slot tomorrow. Use tomorrow in Israel and the unique 10:00 slot reference. Report booked only if confirmed, otherwise state the actual result."
             }
           ],
           "negative": [
@@ -76,7 +74,7 @@
         }
       },
       "publication": {
-        "release_notes": "Unified ChatGPT and Claude entry point, separate consent and training actions, and private checkout drafts."
+        "release_notes": "Training schedules and booking management for existing members."
       }
     }
   }
