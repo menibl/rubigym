@@ -19,15 +19,16 @@ function CopyField({title,value}:{title:string;value:string}){
 }
 
 export function ConnectStart(){
-  const [agent,choose]=useState<Grant['agent']|'local'>('dot');
+  const [agent,choose]=useState<Grant['agent']|'local'|'grok'>(new URLSearchParams(location.search).get('agent')==='grok'?'grok':'dot');
   const [ready,setReady]=useState(false);
   const preview=window.location.hostname==='menibl.github.io';
-  const config=agent==='local'?null:setup({agent,booking:true,one:true});
-  const url=window.location.origin+'/agents/unified/mcp';
+  const config=agent==='grok'?{client:'baly-grok-web',scopes:'baly.read baly.book'}:agent==='local'?null:setup({agent,booking:true,one:true});
+  const url=window.location.origin+(agent==='grok'?'/agents/grok/mcp':'/agents/unified/mcp');
   React.useEffect(()=>{
     if(preview)return;
     const abort=new AbortController();
-    void fetch('/.well-known/oauth-protected-resource/agents/unified/mcp',{
+    setReady(false);
+    void fetch('/.well-known/oauth-protected-resource'+new URL(url).pathname,{
       signal:abort.signal,credentials:'omit',redirect:'error',cache:'no-store'
     }).then(res=>res.ok?res.json():null).then(data=>setReady(data?.resource===url)).catch(()=>{});
     return ()=>abort.abort();
@@ -36,7 +37,7 @@ export function ConnectStart(){
     <a href="./" className="text-amber-300">חזרה ל־BALY</a>
     <h1 className="text-3xl font-bold">BALY Connect 2.0</h1>
     <p>באיזה סוכן משתמשים?</p>
-    <div className="grid grid-cols-3 gap-2">{(['dot','claude','local'] as const).map(id=>
+    <div className="grid grid-cols-2 gap-2">{(['dot','claude','grok','local'] as const).map(id=>
       <button key={id} aria-pressed={id===agent} onClick={()=>choose(id)}
         className={'rounded-2xl p-4 font-bold '+(id===agent?'bg-amber-300 text-black':'bg-slate-800 text-white')}>{labels[id]}</button>)}</div>
     <section key={agent} className="space-y-4 rounded-2xl border border-amber-400/40 bg-slate-950 p-5">
@@ -44,20 +45,21 @@ export function ConnectStart(){
       <p>החיבור מאפשר צפייה במנוי, הרשמה וביטול אימונים והכנת טיוטות. ראש משפחה משתף גם שמות ומסלולים של בני המשפחה. אישור רכישה ותשלום באתר בלבד.</p>
       {!ready&&<p role="status">{preview?'תצוגת הדגמה בלבד · אין חיבור לחשבון אמיתי.':'חיבור 2.0 עדיין אינו זמין. החיבורים הקיימים נשארים פעילים.'}</p>}
       <ol className="list-decimal space-y-3 ps-5">
-        <li>{agent==='local'?'בסוכן במחשב בחרו שרת MCP מרוחק (Streamable HTTP). נדרשת תמיכה ב־OAuth עם PKCE וכתובת חזרה מקומית. פתחו את האישור באותו מחשב.':agent==='dot'?'באתר ChatGPT בחרו Plugins ← Add ← Create MCP plugin ← Server URL, אם זמין בחשבון.':'באתר Claude בחרו Customize ← Connectors ← Add ← Custom ← Web.'}</li>
+        <li>{agent==='grok'?'ב־Grok Bot עדכנו את כתובת שרת ה־MCP. באתר Grok בחרו Connectors ← New Connector ← Custom MCP.':agent==='local'?'בסוכן במחשב בחרו שרת MCP מרוחק (Streamable HTTP). נדרשת תמיכה ב־OAuth עם PKCE וכתובת חזרה מקומית. פתחו את האישור באותו מחשב.':agent==='dot'?'באתר ChatGPT בחרו Plugins ← Add ← Create MCP plugin ← Server URL, אם זמין בחשבון.':'באתר Claude בחרו Customize ← Connectors ← Add ← Custom ← Web.'}</li>
         <li>הדביקו את כתובת השרת ובחרו OAuth ורישום אוטומטי (DCR) אם מוצע.</li>
         <li>בחרו Connect ובדקו את שם החשבון באתר BALY. ההרשאה תקפה עד 90 יום עם חידוש אוטומטי בסוכנים תומכים. אין לשלוח קוד או סיסמה בצ׳אט.</li>
       </ol>
       {ready&&<>
-        <CopyField title="כתובת משותפת לכל הסוכנים הנתמכים" value={url}/>
+        <CopyField title="כתובת השרת לסוכן שנבחר" value={url}/>
         {config?<>
         <a className="block rounded-xl bg-amber-300 p-3 text-center font-bold text-black" target="_blank" rel="noreferrer"
-          href={agent==='dot'?'https://chatgpt.com/':'https://claude.ai/customize'}>פתיחת {labels[agent]}</a>
+          href={agent==='grok'?'https://grok.com/':agent==='dot'?'https://chatgpt.com/':'https://claude.ai/customize'}>פתיחת {labels[agent]}</a>
         <details><summary>הגדרה ידנית אם הזיהוי נכשל</summary>
           <p>בחרו לקוח OAuth משלכם, ללא סוד, שיטת אימות none.</p>
-          <CopyField title="Client ID" value={config.client}/><CopyField title="Scopes" value={config.scopes}/>
+          {agent==='grok'&&<CopyField title="Grok Bot / Cursor Client ID" value="baly-grok-bot"/>}<CopyField title={agent==='grok'?'Grok Web Client ID':'Client ID'} value={config.client}/><CopyField title="Scopes" value={config.scopes}/>
         </details></>:<CopyField title="Scopes" value="baly.read baly.book"/>}
-        <a className="block underline" href={'?connect=agent&remote=two-'+agent}>בדיקת החיבור או ניתוק</a>
+        <a className="block underline" href={'?connect=agent&remote=two-'+agent}>בדיקת החיבור או ניתוק {agent==='grok'?'Grok Web':''}</a>
+        {agent==='grok'&&<a className="block underline" href="?connect=agent&remote=two-grokbot">בדיקת החיבור או ניתוק Grok Bot / Cursor</a>}
       </>}
     </section>
   </main>;
@@ -104,7 +106,7 @@ export function AgentHub(){
         className={'rounded-xl p-3 font-bold '+(agent===id?'bg-amber-300 text-black':'bg-slate-800 text-white')}>{labels[id]}</button>)}</div>
     <div key={agent} className="mt-4 space-y-3 text-sm">
       {preview&&<p>הדגמה בלבד · הרשאות לדוגמה, ללא חיבור לחשבון אמיתי.</p>}
-      {agent==='grok'||agent==='other'?<p>חיבור ישיר ל־{labels[agent]} עדיין לא אומת. ההוראות לא מחברות את הסוכן לחשבון. אין להשתמש בהגדרות של סוכן אחר.</p>:
+      {agent==='grok'?<a className="underline" href="?connect=start&agent=grok">חיבור Grok דרך BALY Connect 2.0</a>:agent==='other'?<p>חיבור ישיר ל־{labels[agent]} עדיין לא אומת. ההוראות לא מחברות את הסוכן לחשבון. אין להשתמש בהגדרות של סוכן אחר.</p>:
         busy?<p>בודקים הרשאות…</p>:!grant?rows&&<p>אין עדיין אישור ל־{labels[agent]}. בקשו ממנהל המועדון לאפשר חיבור לחשבון שלכם.</p>:<>
           <p>הרשאת המועדון: {grant.booking?'קריאה, הרשמה וביטול אימונים והכנת טיוטות':'קריאה בלבד'} · החיבור תקף ל־15 דקות לאחר אישור אישי. שינוי מנוי ותשלום באתר בלבד.</p>
           {grant.one&&<p>חיבור אישי ללא אישור מנהל. ראש משפחה יכול לבחור מסלולים גם לבני משפחה קיימים.</p>}

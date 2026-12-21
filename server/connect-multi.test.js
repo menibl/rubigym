@@ -55,7 +55,8 @@ test('parallel fixture grants, client redirects, account boundaries and selectiv
   async function login(id,agent,mode,remote=false){
     if(!remote) access.set(id,agent,mode);
     const target=remote==='one'?'one-'+agent:remote==='actions'?'actions-'+agent:remote==='shared'?'shared-'+agent:link;
-    const prefix=remote==='two'?'/agents/unified':remote?'/agents/'+target:'';
+    const grok=agent==='grok'||agent==='grokbot';
+    const prefix=grok?'/agents/grok':remote==='two'?'/agents/unified':remote?'/agents/'+target:'';
     const channel=remote==='two'?'two-'+agent:target;
     const route=remote?(req,identity)=>remoteAgents(req,remoteEnv,identity):connection(id,agent);
     const call=(path,options,who=id)=>route(new Request(origin+(remote&&path==='/api/connect-read'?'/api/remote-consent?remote='+channel:prefix+path),options),async()=>({session:session(who),account:account(who)}));
@@ -63,8 +64,10 @@ test('parallel fixture grants, client redirects, account boundaries and selectiv
     const code_verifier='v'.repeat(64);
     const common={client_id:claude?'baly-claude-pilot':'baly-chatgpt-pilot',resource:origin+prefix+'/mcp',
       redirect_uri:claude?'https://claude.ai/api/mcp/auth_callback':'https://chatgpt.com/connector_platform_oauth_redirect'};
-    if(agent==='local'){
-      common.redirect_uri='http://127.0.0.1:41951/callback';
+    if(agent==='local'||grok){
+      common.redirect_uri=grok?(agent==='grok'?'https://grok.com/connectors-oauth-exchange-code/':
+        'https://www.cursor.com/agents/mcp/oauth/callback'):'http://127.0.0.1:41951/callback';
+      if(grok)delete common.resource;
       const registration=await call('/connect/register',{method:'POST',headers:{'content-type':'application/json'},
         body:JSON.stringify({redirect_uris:[common.redirect_uri],token_endpoint_auth_method:'none'})});
       assert.equal(registration.status,201);
@@ -189,11 +192,23 @@ test('parallel fixture grants, client redirects, account boundaries and selectiv
   const local=await login('two','local','book','two');
   assert.equal((await (await register('https://claude.ai/api/mcp/auth_callback')).json()).client_id,'baly-claude-pilot');
   const [dot2,claude2,other2]=await Promise.all([login('two','dot','book','two'),login('two','claude','book','two'),login('one','dot','book','two')]);
+  const [web,bot]=await Promise.all(['grok','grokbot'].map(agent=>login('two',agent,'book','two')));
+  for(const method of ['initialize','tools/list']){
+    const request={method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:1,jsonrpc:'2.0',method})};
+    const challenge=await bot.call('/mcp',request);
+    assert.equal(challenge.status,401);
+    assert.ok(challenge.headers.get('www-authenticate').includes('/agents/grok/mcp'));
+    assert.equal((await dot2.call('/mcp',request)).status,200);
+    assert.equal((await bot.rpc(method,dot2.bearer)).status,401);
+    assert.equal((await dot2.rpc(method,web.bearer)).status,401);
+  }
+  assert.equal((await bot.call('/connect/register',{method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({redirect_uris:['https://grok.com/connectors-oauth-exchange-code/?other=1']})})).status,400);
   assert.equal((await dot2.rpc('tools/list',member.bearer)).status,401);
   assert.equal((await claude2.call('/api/connect-read',{method:'POST',headers:{origin,'content-type':'application/json'},
     body:JSON.stringify({action:'revoke',userId:'two'})})).status,200);
   assert.equal((await claude2.rpc('tools/call')).status,401);
-  for(const client of [dot2,other2,member,local])assert.equal((await client.rpc('tools/list')).status,200);
+  for(const client of [dot2,other2,member,local,web,bot])assert.equal((await client.rpc('tools/list')).status,200);
   }
   const invoke=async(name,args)=>JSON.parse((await (await member.rpc('tools/call',undefined,name,args)).json()).result.content[0].text);
   remoteEnv.STATE_STORE.getClubState=()=>({revision:1,payload:{users,settings:{membershipPlans:[{id:'OPEN_GYM',category:'PRIMARY',active:true}]}}});
