@@ -13,6 +13,8 @@ export async function remoteAgents(req,env,identity){
       const who=await identity();
       if(req.method!=='GET'||who?.account?.role!=='TRAINEE'||who.session.club_id!==club||
         who.account.user_id!==who.session.user_id||!sharedEnabled) return denied();
+      if(env.BALY_CONNECT_ONE==='true')return Response.json(['dot','claude'].map(agent=>({agent,booking:true,one:true})),
+        {headers:{'Cache-Control':'private, no-store'}});
       const grants=await store.remotePermissions(club,who.account.user_id);
       return Response.json(grants.map(({agent,booking})=>({agent,booking:booking===true})),
         {headers:{'Cache-Control':'private, no-store'}});
@@ -35,7 +37,8 @@ export async function remoteAgents(req,env,identity){
     }
     const consent=url.pathname==='/api/remote-consent';
     const link=consent?url.searchParams.get('remote'):url.pathname.split('/agents/')[1]?.split('/')[0];
-    const shared=/^(shared|actions)-(dot|claude)$/.test(link);
+    const shared=/^(shared|actions)-(dot|claude)$/.test(link) ||
+      (env.BALY_CONNECT_ONE==='true' && /^one-(dot|claude)$/.test(link));
     if(!shared && (!link||!/^([a-f0-9]{8}-([a-f0-9]{4}-){3}[a-f0-9]{12})$/.test(link))) return denied();
     const prefix='/agents/'+link;
     if(!consent && ![prefix+'/mcp',prefix+'/connect/authorize',prefix+'/connect/token',

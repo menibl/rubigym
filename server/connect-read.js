@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {actionTools,bookingScope} from './connect-actions.js';
+import {purchaseTools} from './connect-purchase.js';
 import { snapshot } from './connect-pilot.js';
 import { personalStart } from '../shared/personal-booking.js';
 import { isCancelledOccurrence } from '../shared/scheduled-occurrence.js';
@@ -196,10 +197,11 @@ export function createReadConnection(clock=Date.now,agent='dot') {
       if (rpc.method==='resources/templates/list') return result({resourceTemplates:[]});
       if (rpc.method==='prompts/list') return result({prompts:[]});
       if (rpc.method==='ping') return result({});
-      if (rpc.method==='tools/list') return result({tools:pilot?[...tools,...actionTools]:tools});
+      const enabledActions=env.one?[...actionTools,...purchaseTools]:actionTools;
+      if (rpc.method==='tools/list') return result({tools:pilot?[...tools,...enabledActions]:tools});
       if (rpc.method!=='tools/call') return error(-32601);
       const {name,arguments:args={}}=rpc.params||{};
-      if (pilot && actionTools.some(t=>t.name===name)) {
+      if (pilot && enabledActions.some(t=>t.name===name)) {
         if (!current.booking || !live()) return error(-32601);
         const value=await env.agentAction(name,current.session,args);
         if (!live()) return challenge();

@@ -54,7 +54,7 @@ test('parallel fixture grants, client redirects, account boundaries and selectiv
     remoteLink:async(_,key)=>enabled&&key===link?{agent:'claude',trainee:'two'}:null}};
   async function login(id,agent,mode,remote=false){
     if(!remote) access.set(id,agent,mode);
-    const target=remote==='actions'?'actions-'+agent:remote==='shared'?'shared-'+agent:link;
+    const target=remote==='one'?'one-'+agent:remote==='actions'?'actions-'+agent:remote==='shared'?'shared-'+agent:link;
     const prefix=remote?'/agents/'+target:'';
     const route=remote?(req,identity)=>remoteAgents(req,remoteEnv,identity):connection(id,agent);
     const call=(path,options,who=id)=>route(new Request(origin+(remote&&path==='/api/connect-read'?'/api/remote-consent?remote='+target:prefix+path),options),async()=>({session:session(who),account:account(who)}));
@@ -69,6 +69,17 @@ test('parallel fixture grants, client redirects, account boundaries and selectiv
     const approve=who=>call('/api/connect-read',{method:'POST',headers:{origin,'content-type':'application/json'},
       body:JSON.stringify({userId:who,request,action:'approve',booking:mode==='book'})},who);
     assert.equal((await approve('other')).status,404);
+    if(remote==='one'){
+      assert.equal((await approve(id)).status,404);
+      const status=await call('/api/connect-read',{method:'POST',headers:{origin,'content-type':'application/json'},
+        body:JSON.stringify({userId:id,request,action:'status'})});
+      assert.equal((await status.json()).booking,true);
+      assert.equal((await approve('other')).status,404);
+      const differentBrowser=await route(new Request(origin+'/api/remote-consent?remote='+target,{
+        method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({userId:id,request,action:'approve',booking:true})
+      }),async()=>({account:account(id),session:{...session(id),tokenHash:'different'}}));
+      assert.equal(differentBrowser.status,404);
+    }
     if(remote==='actions'){
       const status=await call('/api/connect-read',{method:'POST',headers:{origin,'content-type':'application/json'},
         body:JSON.stringify({userId:id,request,action:'status'})});
@@ -84,7 +95,7 @@ test('parallel fixture grants, client redirects, account boundaries and selectiv
     const bearer=(await token.json()).access_token;
     const rpc=(method,auth=bearer,name='read_my_membership',args={})=>call('/mcp',{method:'POST',headers:{authorization:'Bearer '+auth,'content-type':'application/json'},
       body:JSON.stringify({jsonrpc:'2.0',id:1,method,params:{name,arguments:args}})});
-    assert.equal((await (await rpc('tools/list')).json()).result.tools.length,mode==='book'?7:3);
+    assert.equal((await (await rpc('tools/list')).json()).result.tools.length,remote==='one'?9:mode==='book'?7:3);
     return {rpc,bearer,call};
   }
   const [a,b,c]=await Promise.all([login('one','dot','book'),login('one','claude','read'),login('two','claude','book')]);
@@ -150,6 +161,23 @@ test('parallel fixture grants, client redirects, account boundaries and selectiv
     blocked.delete('one'+agent);
   }
   assert.equal(writes,4);
+  remoteEnv.BALY_CONNECT_ONE='true';
+  blocked.add('twodot');
+  const member=await login('two','dot','book','one');
+  const invoke=async(name,args)=>JSON.parse((await (await member.rpc('tools/call',undefined,name,args)).json()).result.content[0].text);
+  remoteEnv.STATE_STORE.getClubState=()=>({revision:1,payload:{users,settings:{membershipPlans:[{id:'OPEN_GYM',category:'PRIMARY',active:true}]}}});
+  assert.equal((await invoke('read_purchase_options',{})).members.length,1);
+  const offer=await invoke('prepare_purchase',{kind:'PERSONAL',lines:[{member:'self',plan:'OPEN_GYM'}]});
+  const offerURL=new URL(offer.url);
+  assert.equal(offerURL.searchParams.get('remote'),'one-dot');
+  const readReview=who=>member.call('/api/connect-read',{method:'POST',headers:{origin,'content-type':'application/json'},
+    body:JSON.stringify({action:'review',userId:who,key:offerURL.searchParams.get('agentReview')})},who);
+  assert.equal((await readReview('one')).status,404);
+  assert.equal((await (await readReview('two')).json()).membershipType,'OPEN_GYM');
+  assert.equal(writes,4);
+  delete remoteEnv.BALY_CONNECT_ONE;
+  assert.equal((await member.rpc('tools/call')).status,404);
+  blocked.delete('twodot');
   remoteEnv.STATE_STORE.remotePermissions=async(club,id)=>(await originalPermissions(club,id)).map(r=>
     id==='one'&&r.agent==='dot'?{...r,link:'replacement'}:r);
   assert.equal((await first.rpc('tools/call')).status,404);

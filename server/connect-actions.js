@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {createPurchasePlanner} from './connect-purchase.js';
 import {personalStart} from '../shared/personal-booking.js';
 import {isCancelledOccurrence} from '../shared/scheduled-occurrence.js';
 
@@ -20,7 +21,8 @@ export const actionTools=[
 });
 
 // One short-lived capability per displayed occurrence, bound to the granting session.
-export function actionPilot({store,club,id,origin,live,now=Date.now}) {
+export function actionPilot({store,club,id,origin,live,now=Date.now,one=false}) {
+  const planner=one?createPurchasePlanner(id):null;
   const slots=new Map(), drafts=new Map();
   const unavailable={status:'REFRESH_REQUIRED'};
   const put=(map,value)=>{
@@ -36,6 +38,15 @@ export function actionPilot({store,club,id,origin,live,now=Date.now}) {
   const review=(key,session)=>get(drafts,key,session)?.summary;
   async function run(name,args,session) {
     if(!args || typeof args!=='object'||Array.isArray(args)||!live()) return null;
+    if(planner && ['read_purchase_options','prepare_purchase'].includes(name)){
+      const data=(await store.getClubState(club))?.payload;
+      if(!live()) return null;
+      if(name==='read_purchase_options')return Object.keys(args).length?null:planner.options(data);
+      const summary=planner.prepare(data,args);
+      if(!summary)return null;
+      const key=put(drafts,{session,summary});
+      return {status:'DRAFT_ONLY',expiresInSeconds:300,url:origin+'/?workspace=my_membership&agentReview='+key};
+    }
     const spec=actionTools.find(tool=>tool.name===name)?.inputSchema;
     if(!spec || Object.keys(args).some(k=>!Object.hasOwn(spec.properties,k)||typeof args[k]!=='string') ||
       spec.required.some(k=>!args[k])) return null;
@@ -79,5 +90,5 @@ export function actionPilot({store,club,id,origin,live,now=Date.now}) {
     })().catch(()=>({status:'CHECK_BOOKINGS'}));
     return item.result;
   }
-  return {run,review};
+  return {run,review,checkReview:planner?.checkReview};
 }

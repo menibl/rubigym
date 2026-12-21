@@ -80,7 +80,8 @@ export function ConnectAccess({users}:{users:User[]}) {
         {access.trainee && <button type="button" disabled={busy} onClick={()=>sync(null)}
           className="rounded-xl border border-red-400 p-3 text-red-200">השבתה וניתוק</button>}
       </>}
-      <details className="border-t pt-3"><summary>חיבורים מרחוק · הרשאות לפי מתאמן וסוכן</summary>
+      <details className="border-t pt-3"><summary>ניהול הרשאות לחיבורים קודמים בלבד</summary>
+        <p>כאשר BALY Connect 1 פעיל, החיבור החדש נעשה באישור המתאמן. ניתוק כאן אינו מנתק את החיבור החדש.</p>
         <p>לשינוי הרשאה יש לנתק ולבחור מחדש. קישורים אישיים הם לקריאה בלבד.</p>
         <select disabled={busy} value={remoteId} aria-label="מתאמן לחיבור מרחוק" className="my-2 w-full bg-slate-800 p-2"
           onChange={e=>{setLinks(undefined);setRemoteId(e.target.value);}}>
