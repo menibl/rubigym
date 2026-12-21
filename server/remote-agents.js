@@ -1,4 +1,4 @@
-import {localClient,grokClients,grokChannel} from '../shared/agent-client.js';
+import {localClient,grokClients,grokChannel,grokAuto} from '../shared/agent-client.js';
 import {createReadConnection} from './connect-read.js';
 import {sharedAgent} from './shared-agent.js';
 
@@ -54,13 +54,18 @@ export async function remoteAgents(req,env,identity){
       // Known cloud clients or native MCP loopback callbacks with PKCE.
       // No caller-supplied callback, secret, display name or scope is persisted.
       const redirect=Array.isArray(data?.redirect_uris)&&data.redirect_uris.length===1&&data.redirect_uris[0];
-      const client=grok?grokClients.find(c=>c.redirect===redirect)?.client:
+      const requested=data?.redirect_uris;
+      const allowed=grokClients.map(c=>c.redirect);
+      const validGrok=grok && Array.isArray(requested) && requested.length>0 &&
+        requested.length<=allowed.length && new Set(requested).size===requested.length &&
+        requested.every(uri=>allowed.includes(uri));
+      const client=grok?(validGrok?grokAuto:null):
         redirect==='https://claude.ai/api/mcp/auth_callback'?'baly-claude-pilot':
         redirect==='https://chatgpt.com/connector_platform_oauth_redirect'?'baly-chatgpt-pilot':localClient(redirect);
       if(!client)return Response.json({error:'invalid_redirect_uri'},{status:400});
       if(data.token_endpoint_auth_method!==undefined && data.token_endpoint_auth_method!=='none')
         return Response.json({error:'invalid_client_metadata'},{status:400});
-      return Response.json({client_id:client,redirect_uris:[redirect],token_endpoint_auth_method:'none',
+      return Response.json({client_id:client,redirect_uris:requested,token_endpoint_auth_method:'none',
         response_types:['code'],grant_types:store.agents?['authorization_code','refresh_token']:['authorization_code'],scope:'baly.read baly.book'},
         {status:201,headers:{'Cache-Control':'no-store'}});
     }

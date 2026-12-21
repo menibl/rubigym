@@ -171,7 +171,7 @@ try{
     const agents=await web('/api/my-agents');
     assert.equal(agents.status,200,'self service');
     assert.ok((await agents.json()).some(g=>g.agent==='dot'&&g.one&&g.booking));
-    const common=desktop?{client_id:'baly-grok-local',resource,redirect_uri:'http://localhost:8787/callback'}:
+    const common=desktop?{client_id:'baly-grok-auto',resource,redirect_uri:'http://localhost:8787/callback'}:
       grok?{client_id:'baly-grok-bot',resource,redirect_uri:'https://www.cursor.com/agents/mcp/oauth/callback'}:
       {client_id:'baly-chatgpt-pilot',resource,redirect_uri:'https://chatgpt.com/connector_platform_oauth_redirect'};
     const verifier='v'.repeat(64);

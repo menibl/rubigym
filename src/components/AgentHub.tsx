@@ -1,3 +1,4 @@
+import {grokAuto} from '../../shared/agent-client.js';
 import React,{useState} from 'react';
 
 type Grant={agent:'dot'|'claude';booking:boolean;one?:boolean};
@@ -22,7 +23,7 @@ export function ConnectStart(){
   const [agent,choose]=useState<Grant['agent']|'local'|'grok'>(new URLSearchParams(location.search).get('agent')==='grok'?'grok':'dot');
   const [ready,setReady]=useState(false);
   const preview=window.location.hostname==='menibl.github.io';
-  const config=agent==='grok'?{client:'baly-grok-web',scopes:'baly.read baly.book'}:agent==='local'?null:setup({agent,booking:true,one:true});
+  const config=agent==='grok'?{client:grokAuto,scopes:'baly.read baly.book'}:agent==='local'?null:setup({agent,booking:true,one:true});
   const url=window.location.origin+(agent==='grok'?'/agents/grok/mcp':'/agents/unified/mcp');
   React.useEffect(()=>{
     if(preview)return;
@@ -45,7 +46,7 @@ export function ConnectStart(){
       <p>החיבור מאפשר צפייה במנוי, הרשמה וביטול אימונים והכנת טיוטות. ראש משפחה משתף גם שמות ומסלולים של בני המשפחה. אישור רכישה ותשלום באתר בלבד.</p>
       {!ready&&<p role="status">{preview?'תצוגת הדגמה בלבד · אין חיבור לחשבון אמיתי.':'חיבור 2.0 עדיין אינו זמין. החיבורים הקיימים נשארים פעילים.'}</p>}
       <ol className="list-decimal space-y-3 ps-5">
-        <li>{agent==='grok'?'ב־Grok Build בחרו OAuth עם רישום אוטומטי ופתחו את האישור באותו מחשב. ב־Grok Bot עדכנו את כתובת שרת ה־MCP. באתר Grok בחרו Connectors ← New Connector ← Custom MCP.':agent==='local'?'בסוכן במחשב בחרו שרת MCP מרוחק (Streamable HTTP). נדרשת תמיכה ב־OAuth עם PKCE וכתובת חזרה מקומית. פתחו את האישור באותו מחשב.':agent==='dot'?'באתר ChatGPT בחרו Plugins ← Add ← Create MCP plugin ← Server URL, אם זמין בחשבון.':'באתר Claude בחרו Customize ← Connectors ← Add ← Custom ← Web.'}</li>
+        <li>{agent==='grok'?'ב־Grok הוסיפו שרת MCP עם OAuth ורישום אוטומטי. השאירו את מזהה הלקוח ריק. בחיבור מקומי פתחו את האישור באותו מחשב. באתר Grok בחרו Connectors ← New Connector ← Custom MCP.':agent==='local'?'בסוכן במחשב בחרו שרת MCP מרוחק (Streamable HTTP). נדרשת תמיכה ב־OAuth עם PKCE וכתובת חזרה מקומית. פתחו את האישור באותו מחשב.':agent==='dot'?'באתר ChatGPT בחרו Plugins ← Add ← Create MCP plugin ← Server URL, אם זמין בחשבון.':'באתר Claude בחרו Customize ← Connectors ← Add ← Custom ← Web.'}</li>
         <li>הדביקו את כתובת השרת ובחרו OAuth ורישום אוטומטי (DCR) אם מוצע.</li>
         <li>בחרו Connect ובדקו את שם החשבון באתר BALY. ההרשאה תקפה עד 90 יום עם חידוש אוטומטי בסוכנים תומכים. אין לשלוח קוד או סיסמה בצ׳אט.</li>
       </ol>
@@ -56,7 +57,7 @@ export function ConnectStart(){
           href={agent==='grok'?'https://grok.com/':agent==='dot'?'https://chatgpt.com/':'https://claude.ai/customize'}>פתיחת {labels[agent]}</a>
         <details><summary>הגדרה ידנית אם הזיהוי נכשל</summary>
           <p>בחרו לקוח OAuth משלכם, ללא סוד, שיטת אימות none.</p>
-          {agent==='grok'&&<CopyField title="Grok Build Client ID (localhost:8787)" value="baly-grok-local"/>}{agent==='grok'&&<CopyField title="Grok Bot / Cursor Client ID" value="baly-grok-bot"/>}<CopyField title={agent==='grok'?'Grok Web Client ID':'Client ID'} value={config.client}/><CopyField title="Scopes" value={config.scopes}/>
+          <CopyField title="Client ID" value={config.client}/><CopyField title="Scopes" value={config.scopes}/>
         </details></>:<CopyField title="Scopes" value="baly.read baly.book"/>}
         <a className="block underline" href={'?connect=agent&remote=two-'+agent}>בדיקת החיבור או ניתוק {agent==='grok'?'Grok Web':''}</a>
         {agent==='grok'&&<a className="block underline" href="?connect=agent&remote=two-grokbot">בדיקת החיבור או ניתוק Grok Bot / Cursor</a>}
