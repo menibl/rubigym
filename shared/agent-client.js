@@ -1,3 +1,6 @@
+// One preconfigured public client for Grok runtimes that switch between
+// registration and authorization. Never add caller-provided destinations.
+export const grokAuto = 'baly-grok-auto';
 export const grokClients = Object.freeze([
   {agent:'groklocal',client:'baly-grok-local',redirect:'http://localhost:8787/callback'},
   {agent:'grokbot',client:'baly-grok-bot',redirect:'https://www.cursor.com/agents/mcp/oauth/callback'},

@@ -1,4 +1,4 @@
-import {localClient,grokClients,grokChannel} from '../shared/agent-client.js';
+import {localClient,grokClients,grokChannel,grokAuto} from '../shared/agent-client.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {createReadConnection} from './connect-read.js';
 import {actionPilot} from './connect-actions.js';
@@ -34,8 +34,11 @@ export async function sharedAgent(req,env,identity,link,consent){
   const bearer=req.headers.get('authorization')?.match(/^Bearer ([\w-]{43})$/i)?.[1];
   if(authorize && req.headers.has('authorization')) return deny();
   if(grok && authorize){
-    native=grokClients.find(c=>c.client===url.searchParams.get('client_id'));
-    if(!native||native.redirect!==url.searchParams.get('redirect_uri'))return deny();
+    const client=url.searchParams.get('client_id');
+    const target=grokClients.find(c=>c.redirect===url.searchParams.get('redirect_uri'));
+    if(!target || (client!==grokAuto && client!==target.client))return deny();
+    // Bind code exchange to the exact client and redirect chosen here.
+    native={...target,client};
     agent=native.agent;
   }else if(unified && authorize){
     const redirect=url.searchParams.get('redirect_uri'),client=localClient(redirect);
@@ -55,7 +58,7 @@ export async function sharedAgent(req,env,identity,link,consent){
       const json=(data,status)=>Response.json(data,{status,headers:{'Cache-Control':'no-store',Pragma:'no-cache'}});
       const invalid=()=>json({error:'invalid_grant'},400);
       const token=p.get('refresh_token'),client=p.get('client_id');
-      if(grok!==grokClients.some(c=>c.client===client))return invalid();
+      if(grok!==(client===grokAuto||grokClients.some(c=>c.client===client)))return invalid();
       if(req.headers.has('cookie')||req.headers.has('authorization')||
         req.headers.get('content-type')?.split(';')[0]!=='application/x-www-form-urlencoded'||
         new Set(p.keys()).size!==[...p.keys()].length||!client||!token||!/^[-\w]{43}$/.test(token)||
