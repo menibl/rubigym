@@ -56,7 +56,7 @@ export async function sharedAgent(req,env,identity,link,consent){
     const p=new URLSearchParams(body);
     if(p.get('grant_type')==='refresh_token'){
       const json=(data,status)=>Response.json(data,{status,headers:{'Cache-Control':'no-store',Pragma:'no-cache'}});
-      const invalid=()=>json({error:'invalid_grant'},400);
+      const invalid=()=>{env.agentTrace?.('refresh_rejected');return json({error:'invalid_grant'},400);};
       const token=p.get('refresh_token'),client=p.get('client_id');
       if(grok!==(client===grokAuto||grokClients.some(c=>c.client===client)))return invalid();
       if(req.headers.has('cookie')||req.headers.has('authorization')||
@@ -65,6 +65,7 @@ export async function sharedAgent(req,env,identity,link,consent){
         (p.has('resource')&&p.get('resource')!==origin+prefix+'/mcp')||
         (p.has('scope')&&!['baly.read baly.book','baly.book baly.read'].includes(p.get('scope'))))return invalid();
       const result=await durableStore.issue(club,origin,client,token);
+      if(result)env.agentTrace?.('refresh_ok');
       return result?json(result,200):invalid();
     }
   }
@@ -136,8 +137,10 @@ export async function sharedAgent(req,env,identity,link,consent){
   }
   const valid=async()=>!flow.id || one || (await store.remotePermissions(club,flow.id)).some(r=>r.agent===agent&&r.link===flow.link&&(!actions||r.booking===true));
   if(!await valid() || (lookup && flows.get(lookup)!==flow)) return deny();
-  if(actions && authorize && !url.searchParams.get('scope')?.split(' ').includes('baly.book'))
+  if(actions && authorize && !url.searchParams.get('scope')?.split(' ').includes('baly.book')){
+    env.agentTrace?.('scope');
     return Response.json({error:'invalid_scope',error_description:'Request baly.read and baly.book or use the read-only connector.'},{status:400});
+  }
   const live=()=>flow.until>Date.now() && flows.get(key('active',flow.id))===flow;
   if(input?.action==='review'){
     const summary=live() && who.session.tokenHash && flow.pilot?.review(input.key,durable?.grant_id||who.session.tokenHash);
@@ -159,6 +162,7 @@ export async function sharedAgent(req,env,identity,link,consent){
     return value;
   }
   const response=await flow.handle(req,{STATE_STORE:store,CLUB_ID:club,BALY_MCP_MODE:'private-read',
+    traceReason:env.agentTrace,agentTrace:env.agentTrace,
     ...(unified?{consentChannel:channel(),durableStore,durable}:{}),
     ...(actions?{agentAction,one}:{}),
     BALY_CONNECT_TRAINEE_ID:flow.id||'pending',BALY_MCP_ORIGIN:origin,remotePrefix:prefix,sharedFlow:flow.nonce},async()=>who);

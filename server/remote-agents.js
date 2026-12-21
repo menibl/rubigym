@@ -46,11 +46,14 @@ export async function remoteAgents(req,env,identity){
     if(!shared && (!link||!/^([a-f0-9]{8}-([a-f0-9]{4}-){3}[a-f0-9]{12})$/.test(link))) return denied();
     const prefix='/agents/'+link;
     if(unified && !consent && url.pathname===prefix+'/connect/register'){
-      if(req.method!=='POST'||req.headers.get('content-type')?.split(';')[0]!=='application/json' ||
-        Number(req.headers.get('content-length'))>8192)return denied();
+      const reject=reason=>{env.agentTrace?.(reason);return denied();};
+      if(req.method!=='POST')return reject('method');
+      if(req.headers.get('content-type')?.split(';')[0]!=='application/json')return reject('content_type');
+      if(Number(req.headers.get('content-length'))>8192)return reject('body_size');
       const body=await req.text();
-      if(Buffer.byteLength(body)>8192)return denied();
-      const data=JSON.parse(body);
+      if(Buffer.byteLength(body)>8192)return reject('body_size');
+      let data;
+      try{data=JSON.parse(body);}catch{return reject('invalid_json');}
       // Known cloud clients or native MCP loopback callbacks with PKCE.
       // No caller-supplied callback, secret, display name or scope is persisted.
       const redirect=Array.isArray(data?.redirect_uris)&&data.redirect_uris.length===1&&data.redirect_uris[0];
@@ -62,9 +65,17 @@ export async function remoteAgents(req,env,identity){
       const client=grok?(validGrok?grokAuto:null):
         redirect==='https://claude.ai/api/mcp/auth_callback'?'baly-claude-pilot':
         redirect==='https://chatgpt.com/connector_platform_oauth_redirect'?'baly-chatgpt-pilot':localClient(redirect);
-      if(!client)return Response.json({error:'invalid_redirect_uri'},{status:400});
-      if(data.token_endpoint_auth_method!==undefined && data.token_endpoint_auth_method!=='none')
+      if(!client){
+        env.agentTrace?.(!Array.isArray(requested)||!requested.length?'redirect_uris_missing':
+          requested.length!==1?'redirect_uris_count':
+          redirect==='https://agent.meta.ai/api/hatch/oauth/callback'?'meta_callback_not_allowed':
+          redirect==='https://agent.meta.ai/api/hatch/oauth/callback3'?'meta_callback_numbered':'redirect_uris_invalid');
+        return Response.json({error:'invalid_redirect_uri'},{status:400});
+      }
+      if(data.token_endpoint_auth_method!==undefined && data.token_endpoint_auth_method!=='none'){
+        env.agentTrace?.('token_endpoint_auth_method');
         return Response.json({error:'invalid_client_metadata'},{status:400});
+      }
       return Response.json({client_id:client,redirect_uris:requested,token_endpoint_auth_method:'none',
         response_types:['code'],grant_types:store.agents?['authorization_code','refresh_token']:['authorization_code'],scope:'baly.read baly.book'},
         {status:201,headers:{'Cache-Control':'no-store'}});
