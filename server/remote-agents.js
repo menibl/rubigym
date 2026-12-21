@@ -1,4 +1,4 @@
-import {localClient,grokClients,grokChannel,grokAuto} from '../shared/agent-client.js';
+import {localClient,grokClients,grokChannel,grokAuto,museClient} from '../shared/agent-client.js';
 import {createReadConnection} from './connect-read.js';
 import {sharedAgent} from './shared-agent.js';
 
@@ -40,7 +40,7 @@ export async function remoteAgents(req,env,identity){
     const link=consent?url.searchParams.get('remote'):url.pathname.split('/agents/')[1]?.split('/')[0];
     const grok=consent?grokChannel(link):link==='grok';
     const unified=env.BALY_CONNECT_TWO==='true' && env.BALY_CONNECT_ONE==='true' && sharedEnabled &&
-      (grok || (consent ? /^two-(dot|claude|local)$/.test(link) : link==='unified'));
+      (grok || (consent ? /^two-(dot|claude|local|muse)$/.test(link) : link==='unified'));
     const shared=unified || /^(shared|actions)-(dot|claude)$/.test(link) ||
       (env.BALY_CONNECT_ONE==='true' && /^one-(dot|claude)$/.test(link));
     if(!shared && (!link||!/^([a-f0-9]{8}-([a-f0-9]{4}-){3}[a-f0-9]{12})$/.test(link))) return denied();
@@ -63,6 +63,7 @@ export async function remoteAgents(req,env,identity){
         requested.length<=allowed.length && new Set(requested).size===requested.length &&
         requested.every(uri=>allowed.includes(uri));
       const client=grok?(validGrok?grokAuto:null):
+        redirect===museClient.redirect?museClient.client:
         redirect==='https://claude.ai/api/mcp/auth_callback'?'baly-claude-pilot':
         redirect==='https://chatgpt.com/connector_platform_oauth_redirect'?'baly-chatgpt-pilot':localClient(redirect);
       if(!client){

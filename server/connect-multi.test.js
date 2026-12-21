@@ -64,10 +64,10 @@ test('parallel fixture grants, client redirects, account boundaries and selectiv
     const code_verifier='v'.repeat(64);
     const common={client_id:claude?'baly-claude-pilot':'baly-chatgpt-pilot',resource:origin+prefix+'/mcp',
       redirect_uri:claude?'https://claude.ai/api/mcp/auth_callback':'https://chatgpt.com/connector_platform_oauth_redirect'};
-    if(agent==='local'||grok){
-      common.redirect_uri=agent==='groklocal'?'http://localhost:8787/callback':grok?(agent==='grok'?'https://grok.com/connectors-oauth-exchange-code/':
+    if(agent==='local'||agent==='muse'||grok){
+      common.redirect_uri=agent==='muse'?'https://agent.meta.ai/api/hatch/oauth/callback':agent==='groklocal'?'http://localhost:8787/callback':grok?(agent==='grok'?'https://grok.com/connectors-oauth-exchange-code/':
         'https://www.cursor.com/agents/mcp/oauth/callback'):'http://127.0.0.1:41951/callback';
-      if(grok)delete common.resource;
+      if(grok||agent==='muse')delete common.resource;
       const redirects=agent==='grokbot'?['http://localhost:8787/callback']:
         agent==='groklocal'?['https://www.cursor.com/agents/mcp/oauth/callback',common.redirect_uri]:[common.redirect_uri];
       const registration=await call('/connect/register',{method:'POST',headers:{'content-type':'application/json'},
@@ -76,6 +76,7 @@ test('parallel fixture grants, client redirects, account boundaries and selectiv
       const registered=await registration.json();
       assert.deepEqual(registered.redirect_uris,redirects);
       common.client_id=registered.client_id;
+      if(agent==='muse')assert.equal(common.client_id,'baly-meta-muse');
       if(grok)assert.equal(common.client_id,'baly-grok-auto');
     }
     const params=new URLSearchParams({...common,response_type:'code',state:'fixture',scope:mode==='book'?'baly.read baly.book':'baly.read',
@@ -215,6 +216,13 @@ test('parallel fixture grants, client redirects, account boundaries and selectiv
   assert.equal((await bot.call('/connect/register',{method:'POST',headers:{'content-type':'application/json'},
     body:JSON.stringify({redirect_uris:['https://grok.com/connectors-oauth-exchange-code/?other=1']})})).status,400);
   assert.equal((await dot2.rpc('tools/list',member.bearer)).status,401);
+  const muse=await login('two','muse','book','two');
+  assert.equal((await muse.rpc('tools/call')).status,200);
+  assert.equal((await bot.rpc('tools/list',muse.bearer)).status,401);
+  assert.equal((await muse.call('/api/connect-read',{method:'POST',headers:{origin,'content-type':'application/json'},
+    body:JSON.stringify({action:'revoke',userId:'two'})})).status,200);
+  assert.equal((await muse.rpc('tools/call')).status,401);
+  assert.equal((await claude2.rpc('tools/list')).status,200);
   assert.equal((await claude2.call('/api/connect-read',{method:'POST',headers:{origin,'content-type':'application/json'},
     body:JSON.stringify({action:'revoke',userId:'two'})})).status,200);
   assert.equal((await claude2.rpc('tools/call')).status,401);

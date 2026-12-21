@@ -10,7 +10,8 @@ const env={BALY_REMOTE_PILOT_ORIGIN:origin,BALY_SHARED_READ_ENABLED:'true',
 
 test('unified diagnostics only emit fixed classifications and HTTP timing',async()=>{
   for(const [path,body,status,label] of [
-    ['connect/register',{redirect_uris:['https://agent.meta.ai/api/hatch/oauth/callback']},400,'meta_callback_not_allowed'],
+    ['connect/register',{redirect_uris:['https://agent.meta.ai/api/hatch/oauth/callback']},201,'none'],
+    ['connect/register',{redirect_uris:['https://agent.meta.ai/api/hatch/oauth/callback?next=PRIVATE']},400,'redirect_uris_invalid'],
     ['connect/register',{redirect_uris:['https://agent.meta.ai/api/hatch/oauth/callback3']},400,'meta_callback_numbered'],
     ['connect/register',{redirect_uris:['https://PRIVATE.invalid/PRIVATE']},400,'redirect_uris_invalid'],
     ['connect/register',{},400,'redirect_uris_missing'],

@@ -75,6 +75,7 @@ export function createReadConnection(clock=Date.now,agent='dot',native) {
           !issuer || env.BALY_MCP_ORIGIN!==url.origin || url.protocol!=='https:') return denied();
       const resource=issuer+'/mcp';
       const grok=prefix==='/agents/grok';
+      const optionalResource=grok || (prefix==='/agents/unified' && agent==='muse');
       const pilot=typeof env.agentAction==='function';
       const scopes=pilot?[scope,bookingScope]:[scope];
       const context=JSON.stringify([issuer,club,env.sharedFlow||id]);
@@ -95,7 +96,7 @@ export function createReadConnection(clock=Date.now,agent='dot',native) {
         if (!unique(p)) return report('duplicate',invalid());
         if (p.get('client_id')!==client) return report('client',invalid());
         if (p.get('redirect_uri')!==redirect) return report('redirect',invalid());
-        if ((!grok||p.has('resource')) && p.get('resource')!==resource) return report('resource',invalid());
+        if ((!optionalResource||p.has('resource')) && p.get('resource')!==resource) return report('resource',invalid());
         if (p.get('response_type')!=='code') return report('response_type',invalid());
         const booking=pilot && [scope+' '+bookingScope,bookingScope+' '+scope].includes(p.get('scope'));
         if (!booking && p.get('scope')!==scope) return report('scope',invalid());
@@ -142,7 +143,7 @@ export function createReadConnection(clock=Date.now,agent='dot',native) {
         if (!unique(p)) return report('duplicate',json({error:'invalid_grant'},400));
         if (p.get('client_id')!==client) return report('client',json({error:'invalid_grant'},400));
         if (p.get('grant_type')!=='authorization_code') return report('grant_type',json({error:'invalid_grant'},400));
-        if ((!grok||p.has('resource')) && p.get('resource')!==resource) return report('resource',json({error:'invalid_grant'},400));
+        if ((!optionalResource||p.has('resource')) && p.get('resource')!==resource) return report('resource',json({error:'invalid_grant'},400));
         if (p.get('redirect_uri')!==redirect) return report('redirect',json({error:'invalid_grant'},400));
         if (!verifier) return report('missing_verifier',json({error:'invalid_grant'},400));
         if (!/^[\w.~\-]{43,128}$/.test(verifier)) return report('verifier_format',json({error:'invalid_grant'},400));
