@@ -18,6 +18,50 @@ function CopyField({title,value}:{title:string;value:string}){
   </div>;
 }
 
+export function ConnectStart(){
+  const [agent,choose]=useState<Grant['agent']>('dot');
+  const [ready,setReady]=useState(false);
+  const preview=window.location.hostname==='menibl.github.io';
+  const config=setup({agent,booking:true,one:true});
+  const url=window.location.origin+'/agents/unified/mcp';
+  React.useEffect(()=>{
+    if(preview)return;
+    const abort=new AbortController();
+    void fetch('/.well-known/oauth-protected-resource/agents/unified/mcp',{
+      signal:abort.signal,credentials:'omit',redirect:'error',cache:'no-store'
+    }).then(res=>res.ok?res.json():null).then(data=>setReady(data?.resource===url)).catch(()=>{});
+    return ()=>abort.abort();
+  },[preview,url]);
+  return <main dir="rtl" className="mx-auto max-w-lg space-y-5 px-5 py-10 text-white">
+    <a href="./" className="text-amber-300">חזרה ל־BALY</a>
+    <h1 className="text-3xl font-bold">BALY Connect 2.0</h1>
+    <p>באיזה סוכן משתמשים?</p>
+    <div className="grid grid-cols-2 gap-3">{(['dot','claude'] as const).map(id=>
+      <button key={id} aria-pressed={id===agent} onClick={()=>choose(id)}
+        className={'rounded-2xl p-4 font-bold '+(id===agent?'bg-amber-300 text-black':'bg-slate-800 text-white')}>{labels[id]}</button>)}</div>
+    <section key={agent} className="space-y-4 rounded-2xl border border-amber-400/40 bg-slate-950 p-5">
+      <h2 className="font-bold text-amber-300">חיבור ל־{labels[agent]}</h2>
+      <p>החיבור מאפשר צפייה במנוי, הרשמה וביטול אימונים והכנת טיוטות. ראש משפחה משתף גם שמות ומסלולים של בני המשפחה. אישור רכישה ותשלום באתר בלבד.</p>
+      {!ready&&<p role="status">{preview?'תצוגת הדגמה בלבד · אין חיבור לחשבון אמיתי.':'חיבור 2.0 עדיין אינו זמין. החיבורים הקיימים נשארים פעילים.'}</p>}
+      <ol className="list-decimal space-y-3 ps-5">
+        <li>{agent==='dot'?'באתר ChatGPT בחרו Plugins ← Add ← Create MCP plugin ← Server URL, אם זמין בחשבון.':'באתר Claude בחרו Customize ← Connectors ← Add ← Custom ← Web.'}</li>
+        <li>הדביקו את כתובת השרת ובחרו OAuth ורישום אוטומטי (DCR) אם מוצע.</li>
+        <li>בחרו Connect, היכנסו באתר BALY ובדקו את שם החשבון לפני האישור. החיבור תקף ל־15 דקות. אין לשלוח קוד או סיסמה בצ׳אט.</li>
+      </ol>
+      {ready&&<>
+        <CopyField title="כתובת אחת לשני הסוכנים" value={url}/>
+        <a className="block rounded-xl bg-amber-300 p-3 text-center font-bold text-black" target="_blank" rel="noreferrer"
+          href={agent==='dot'?'https://chatgpt.com/':'https://claude.ai/customize'}>פתיחת {labels[agent]}</a>
+        <details><summary>הגדרה ידנית אם הזיהוי נכשל</summary>
+          <p>בחרו לקוח OAuth משלכם, ללא סוד, שיטת אימות none.</p>
+          <CopyField title="Client ID" value={config.client}/><CopyField title="Scopes" value={config.scopes}/>
+        </details>
+        <a className="block underline" href={'?connect=agent&remote=two-'+agent}>בדיקת החיבור או ניתוק</a>
+      </>}
+    </section>
+  </main>;
+}
+
 export function AgentHub(){
   const [agent,choose]=useState<Agent>('dot');
   const [rows,setRows]=useState<Grant[]>();
@@ -53,6 +97,7 @@ export function AgentHub(){
   return <details dir="rtl" className="mb-4 rounded-2xl border border-amber-400/40 bg-slate-950 p-4 text-white"
     onToggle={e=>{if(e.currentTarget.open)void refresh();}}>
     <summary className="cursor-pointer font-bold text-amber-300">חיבור לסוכן AI · BALY Connect 1</summary>
+    <a className="mt-3 block rounded-xl border border-amber-300 p-3 text-center" href="?connect=start">חיבור חדש · BALY Connect 2.0</a>
     <div className="mt-3 grid grid-cols-2 gap-2">{(Object.keys(labels) as Agent[]).map(id=>
       <button key={id} type="button" aria-pressed={agent===id} onClick={()=>choose(id)}
         className={'rounded-xl p-3 font-bold '+(agent===id?'bg-amber-300 text-black':'bg-slate-800 text-white')}>{labels[id]}</button>)}</div>

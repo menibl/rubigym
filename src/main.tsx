@@ -1,6 +1,7 @@
 import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
+import {ConnectStart} from './components/AgentHub';
 import {AppErrorBoundary} from './components/AppErrorBoundary.tsx';
 import {ConnectionRecoveryNotice} from './components/ConnectionRecoveryNotice';
 import {connectionRecovery,installRecoveryDraftGuard} from './data/connectionRecovery';
@@ -11,7 +12,7 @@ import './prototype/connected-chat.css';
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <AppErrorBoundary>
-      <App />
+      {new URLSearchParams(location.search).get('connect')==='start'?<ConnectStart/>:<App />}
       <ConnectionRecoveryNotice />
     </AppErrorBoundary>
   </StrictMode>,

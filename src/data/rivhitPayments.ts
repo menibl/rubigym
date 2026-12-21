@@ -285,7 +285,7 @@ function reloadCompletedBatch(batchId:string,userId:string){
     const marker='baly.agent.return.'+userId+'.'+batchId;
     const target=sessionStorage.getItem(marker);
     sessionStorage.removeItem(marker);
-    if(target==='one-dot'||target==='one-claude'){
+    if(target==='one-dot'||target==='one-claude'||target==='two-dot'||target==='two-claude'){
       window.location.replace('/?workspace=my_membership&returnAgent='+target);
       return;
     }

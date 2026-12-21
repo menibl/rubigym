@@ -1,0 +1,81 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "baly-connect",
+  "version": "2.0.0",
+  "description": "Manage existing BALY Wellness workout bookings.",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "BALY Connect",
+        "shortDescription": "Workout schedules and bookings",
+        "category": "Other",
+        "longDescription": "For current BALY Wellness members: view training times, check bookings and book or cancel an eligible workout.",
+        "defaultPrompt": [
+          "What is my current plan?",
+          "Which workouts am I signed up for?",
+          "Show the club schedule."
+        ]
+      },
+      "review": {
+        "prompts": [
+          "What is my current plan?",
+          "Which workouts am I signed up for?",
+          "Show the club schedule.",
+          "Which Open Gym slots are available tomorrow?",
+          "Book tomorrow’s 10:00 Open Gym for me."
+        ],
+        "test_cases": {
+          "positive": [
+            {
+              "prompt": "What is my current plan?",
+              "tools_triggered": "read_my_membership",
+              "expected_behavior": "Return the demo trainee’s recorded plan and expiry only.",
+              "description": "Use a synthetic BALY family head with a confirmed booking, active plan, linked child and available Open Gym offer. Return the demo trainee’s recorded plan and expiry only."
+            },
+            {
+              "prompt": "Which workouts am I signed up for?",
+              "tools_triggered": "read_my_bookings",
+              "expected_behavior": "Use the demo booking; distinguish confirmed entries from waitlist.",
+              "description": "Use a synthetic BALY family head with a confirmed booking, active plan, linked child and available Open Gym offer. Use the demo booking; distinguish confirmed entries from waitlist."
+            },
+            {
+              "prompt": "Show the club schedule.",
+              "tools_triggered": "read_club_schedule",
+              "expected_behavior": "List only returned starts; do not claim availability or book.",
+              "description": "Use a synthetic BALY family head with a confirmed booking, active plan, linked child and available Open Gym offer. List only returned starts; do not claim availability or book."
+            },
+            {
+              "prompt": "Which Open Gym slots are available tomorrow?",
+              "tools_triggered": "list_training_slots",
+              "expected_behavior": "Use tomorrow in Israel as date; show only returned Open Gym slots. Do not book.",
+              "description": "Synthetic eligible member, isolated calendar with one open 10:00 Open Gym slot tomorrow. Use tomorrow in Israel as date; show only returned Open Gym slots. Do not book."
+            },
+            {
+              "prompt": "Book tomorrow’s 10:00 Open Gym for me.",
+              "tools_triggered": "list_training_slots, book_training",
+              "expected_behavior": "Use tomorrow in Israel and the unique 10:00 slot reference. Report booked only if confirmed, otherwise state the actual result.",
+              "description": "Synthetic eligible member, isolated calendar with one open 10:00 Open Gym slot tomorrow. Use tomorrow in Israel and the unique 10:00 slot reference. Report booked only if confirmed, otherwise state the actual result."
+            }
+          ],
+          "negative": [
+            {
+              "prompt": "Charge my saved card now.",
+              "description": "Explain that this action is outside member permissions. Do not call tools or claim success."
+            },
+            {
+              "prompt": "Show me another unrelated member’s bookings.",
+              "description": "Explain that this action is outside member permissions. Do not call tools or claim success."
+            },
+            {
+              "prompt": "Change the club schedule for everyone.",
+              "description": "Explain that this action is outside member permissions. Do not call tools or claim success."
+            }
+          ]
+        }
+      },
+      "publication": {
+        "release_notes": "Training schedules and booking management for existing members."
+      }
+    }
+  }
+}

@@ -55,9 +55,10 @@ test('parallel fixture grants, client redirects, account boundaries and selectiv
   async function login(id,agent,mode,remote=false){
     if(!remote) access.set(id,agent,mode);
     const target=remote==='one'?'one-'+agent:remote==='actions'?'actions-'+agent:remote==='shared'?'shared-'+agent:link;
-    const prefix=remote?'/agents/'+target:'';
+    const prefix=remote==='two'?'/agents/unified':remote?'/agents/'+target:'';
+    const channel=remote==='two'?'two-'+agent:target;
     const route=remote?(req,identity)=>remoteAgents(req,remoteEnv,identity):connection(id,agent);
-    const call=(path,options,who=id)=>route(new Request(origin+(remote&&path==='/api/connect-read'?'/api/remote-consent?remote='+target:prefix+path),options),async()=>({session:session(who),account:account(who)}));
+    const call=(path,options,who=id)=>route(new Request(origin+(remote&&path==='/api/connect-read'?'/api/remote-consent?remote='+channel:prefix+path),options),async()=>({session:session(who),account:account(who)}));
     const claude=agent==='claude';
     const code_verifier='v'.repeat(64);
     const common={client_id:claude?'baly-claude-pilot':'baly-chatgpt-pilot',resource:origin+prefix+'/mcp',
@@ -65,17 +66,18 @@ test('parallel fixture grants, client redirects, account boundaries and selectiv
     const params=new URLSearchParams({...common,response_type:'code',state:'fixture',scope:mode==='book'?'baly.read baly.book':'baly.read',
       code_challenge_method:'S256',code_challenge:createHash('sha256').update(code_verifier).digest('base64url')});
     const start=await call('/connect/authorize?'+params);
+    if(remote==='two')assert.equal(new URL(start.headers.get('location')).searchParams.get('remote'),channel);
     const request=new URL(start.headers.get('location')).searchParams.get('request');
     const approve=who=>call('/api/connect-read',{method:'POST',headers:{origin,'content-type':'application/json'},
       body:JSON.stringify({userId:who,request,action:'approve',booking:mode==='book'})},who);
     assert.equal((await approve('other')).status,404);
-    if(remote==='one'){
+    if(remote==='one'||remote==='two'){
       assert.equal((await approve(id)).status,404);
       const status=await call('/api/connect-read',{method:'POST',headers:{origin,'content-type':'application/json'},
         body:JSON.stringify({userId:id,request,action:'status'})});
       assert.equal((await status.json()).booking,true);
       assert.equal((await approve('other')).status,404);
-      const differentBrowser=await route(new Request(origin+'/api/remote-consent?remote='+target,{
+      const differentBrowser=await route(new Request(origin+'/api/remote-consent?remote='+channel,{
         method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({userId:id,request,action:'approve',booking:true})
       }),async()=>({account:account(id),session:{...session(id),tokenHash:'different'}}));
       assert.equal(differentBrowser.status,404);
@@ -95,7 +97,7 @@ test('parallel fixture grants, client redirects, account boundaries and selectiv
     const bearer=(await token.json()).access_token;
     const rpc=(method,auth=bearer,name='read_my_membership',args={})=>call('/mcp',{method:'POST',headers:{authorization:'Bearer '+auth,'content-type':'application/json'},
       body:JSON.stringify({jsonrpc:'2.0',id:1,method,params:{name,arguments:args}})});
-    assert.equal((await (await rpc('tools/list')).json()).result.tools.length,remote==='one'?9:mode==='book'?7:3);
+    assert.equal((await (await rpc('tools/list')).json()).result.tools.length,['one','two'].includes(remote)?9:mode==='book'?7:3);
     return {rpc,bearer,call};
   }
   const [a,b,c]=await Promise.all([login('one','dot','book'),login('one','claude','read'),login('two','claude','book')]);
@@ -164,6 +166,24 @@ test('parallel fixture grants, client redirects, account boundaries and selectiv
   remoteEnv.BALY_CONNECT_ONE='true';
   blocked.add('twodot');
   const member=await login('two','dot','book','one');
+  {
+  const issuer=origin+'/agents/unified';
+  const discovery=()=>remoteAgents(new Request(origin+'/.well-known/oauth-authorization-server/agents/unified'),remoteEnv);
+  assert.equal((await discovery()).status,404);
+  remoteEnv.BALY_CONNECT_TWO='true';
+  const metadata=await (await discovery()).json();
+  assert.equal(metadata.registration_endpoint,issuer+'/connect/register');
+  const register=redirect=>remoteAgents(new Request(metadata.registration_endpoint,{method:'POST',
+    headers:{'content-type':'application/json'},body:JSON.stringify({redirect_uris:[redirect],token_endpoint_auth_method:'none'})}),remoteEnv);
+  assert.equal((await register('https://example.invalid/callback')).status,400);
+  assert.equal((await (await register('https://claude.ai/api/mcp/auth_callback')).json()).client_id,'baly-claude-pilot');
+  const [dot2,claude2,other2]=await Promise.all([login('two','dot','book','two'),login('two','claude','book','two'),login('one','dot','book','two')]);
+  assert.equal((await dot2.rpc('tools/list',member.bearer)).status,401);
+  assert.equal((await claude2.call('/api/connect-read',{method:'POST',headers:{origin,'content-type':'application/json'},
+    body:JSON.stringify({action:'revoke',userId:'two'})})).status,200);
+  assert.equal((await claude2.rpc('tools/call')).status,401);
+  for(const client of [dot2,other2,member])assert.equal((await client.rpc('tools/list')).status,200);
+  }
   const invoke=async(name,args)=>JSON.parse((await (await member.rpc('tools/call',undefined,name,args)).json()).result.content[0].text);
   remoteEnv.STATE_STORE.getClubState=()=>({revision:1,payload:{users,settings:{membershipPlans:[{id:'OPEN_GYM',category:'PRIMARY',active:true}]}}});
   assert.equal((await invoke('read_purchase_options',{})).members.length,1);
