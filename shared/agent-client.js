@@ -1,4 +1,5 @@
 export const grokClients = Object.freeze([
+  {agent:'groklocal',client:'baly-grok-local',redirect:'http://localhost:8787/callback'},
   {agent:'grokbot',client:'baly-grok-bot',redirect:'https://www.cursor.com/agents/mcp/oauth/callback'},
   {agent:'grok',client:'baly-grok-web',redirect:'https://grok.com/connectors-oauth-exchange-code/'}
 ]);

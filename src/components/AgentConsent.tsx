@@ -27,7 +27,7 @@ export function AgentConsent({userId,name}:{userId:string;name:string}) {
       const data=await response.json();
       if(data.next) {
         const next=new URL(data.next);
-        if(state?.agent==='grok'||state?.agent==='grokbot'){
+        if(state && grokClients.some(c=>c.agent===state.agent)){
           const expected=grokClients.find(c=>c.agent===state.agent)?.redirect;
           if(remote!=='two-'+state.agent||next.origin+next.pathname!==expected||next.username||next.password||next.hash)throw Error();
         }else if(remote==='two-local' && state?.agent==='local'){
@@ -54,7 +54,7 @@ export function AgentConsent({userId,name}:{userId:string;name:string}) {
       <button type="button" className="p-3" disabled={busy} onClick={()=>send('status')}>בדיקת מצב בלבד</button></div> :
       !state ? <p>בודקים את הבקשה…</p> : <>
         {state.pending ? <>
-          <p>האם לאפשר ל־{state.agent==='grokbot'?'Grok Bot / Cursor':state.agent==='grok'?'Grok Web':state.agent==='local'?'סוכן מקומי במחשב זה':state.agent==='claude'?'Claude':'ChatGPT'} לקרוא את המנוי והתוקף, ההרשמות וההמתנות הקרובות, יתרות אימונים ולוח המועדון {remote?.startsWith('two-')?'עד 90 יום, גם לאחר יציאה מהאתר, בחידוש אוטומטי בסוכן תומך':'למשך 15 דקות'}?</p>
+          <p>האם לאפשר ל־{state.agent==='groklocal'?'Grok במחשב זה':state.agent==='grokbot'?'Grok Bot / Cursor':state.agent==='grok'?'Grok Web':state.agent==='local'?'סוכן מקומי במחשב זה':state.agent==='claude'?'Claude':'ChatGPT'} לקרוא את המנוי והתוקף, ההרשמות וההמתנות הקרובות, יתרות אימונים ולוח המועדון {remote?.startsWith('two-')?'עד 90 יום, גם לאחר יציאה מהאתר, בחידוש אוטומטי בסוכן תומך':'למשך 15 דקות'}?</p>
           {state.agent==='local'&&<p>זהות היישום המקומי אינה מאומתת. אשרו רק אם הפעלתם אותו בעצמכם במחשב הזה. חיבור חדש מחליף את הסוכן המקומי הקודם.</p>}
           {state.booking && <p>הסוכן יוכל גם לרשום ולבטל אימונים קבוצתיים ו־Open Gym ללא אישור נוסף באתר. ייתכנו כניסה להמתנה, ניצול כרטיסייה או נקודה בביטול מאוחר.</p>}
           {(remote?.startsWith('one-')||remote?.startsWith('two-'))&&<p>הסוכן יוכל לקרוא את קטלוג המסלולים ולהכין טיוטות רכישה והקפאה. בחשבון ראש משפחה הוא יראה גם שמות בני משפחה משויכים, מסלולים ותוקף.</p>}

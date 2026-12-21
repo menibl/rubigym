@@ -19,7 +19,8 @@ const individual=process.argv.includes('--individual');
 const unified=process.argv.includes('--connect-two');
 const connectOne=unified||process.argv.includes('--connect-one');
 const grok=unified&&process.argv.includes('--grok');
-const channel=grok?'two-grokbot':unified?'two-dot':'one-dot';
+const desktop=grok&&process.argv.includes('--desktop');
+const channel=desktop?'two-groklocal':grok?'two-grokbot':unified?'two-dot':'one-dot';
 const productionClient=process.argv.includes('--production-client');
 const productionChat=process.argv.includes('--production-chat');
 const productionCsp=process.argv.includes('--production-csp');
@@ -170,7 +171,8 @@ try{
     const agents=await web('/api/my-agents');
     assert.equal(agents.status,200,'self service');
     assert.ok((await agents.json()).some(g=>g.agent==='dot'&&g.one&&g.booking));
-    const common=grok?{client_id:'baly-grok-bot',resource,redirect_uri:'https://www.cursor.com/agents/mcp/oauth/callback'}:
+    const common=desktop?{client_id:'baly-grok-local',resource,redirect_uri:'http://localhost:8787/callback'}:
+      grok?{client_id:'baly-grok-bot',resource,redirect_uri:'https://www.cursor.com/agents/mcp/oauth/callback'}:
       {client_id:'baly-chatgpt-pilot',resource,redirect_uri:'https://chatgpt.com/connector_platform_oauth_redirect'};
     const verifier='v'.repeat(64);
     const start=await call(prefix+'/connect/authorize?'+new URLSearchParams({...common,scope:'baly.read baly.book',
