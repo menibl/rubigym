@@ -16,7 +16,9 @@ const [portArg,optIn]=process.argv.slice(2);
 const serve=process.argv.includes('--serve');
 const strict=process.argv.includes('--strict-provider');
 const individual=process.argv.includes('--individual');
-const connectOne=process.argv.includes('--connect-one');
+const unified=process.argv.includes('--connect-two');
+const connectOne=unified||process.argv.includes('--connect-one');
+const channel=unified?'two-dot':'one-dot';
 const productionClient=process.argv.includes('--production-client');
 const productionChat=process.argv.includes('--production-chat');
 const productionCsp=process.argv.includes('--production-csp');
@@ -158,8 +160,8 @@ try{
   if(connectOne){
     assert.ok(productionChat && strict);
     const {createHash}=await import('node:crypto');
-    const base='https://club.invalid',prefix='/agents/one-dot',resource=base+prefix+'/mcp';
-    const config={...env,BALY_REMOTE_PILOT_ORIGIN:base,BALY_SHARED_READ_ENABLED:'true',BALY_CONNECT_ONE:'true'};
+    const base='https://club.invalid',prefix=unified?'/agents/unified':'/agents/one-dot',resource=base+prefix+'/mcp';
+    const config={...env,BALY_REMOTE_PILOT_ORIGIN:base,BALY_SHARED_READ_ENABLED:'true',BALY_CONNECT_ONE:'true',BALY_CONNECT_TWO:String(unified)};
     const call=(path,init)=>worker.fetch(new Request(base+path,init),config);
     const web=(path,body)=>call(path,{headers:{cookie,origin:base,'content-type':'application/json'},
       ...(body?{method:'POST',body:JSON.stringify(body)}:{})});
@@ -173,7 +175,8 @@ try{
       response_type:'code',state:'local',code_challenge_method:'S256',code_challenge:createHash('sha256').update(verifier).digest('base64url')}));
     assert.equal(start.status,303);
     const link=new URL(start.headers.get('location'));
-    const consent=(action,extra={})=>web('/api/remote-consent?remote=one-dot',
+    assert.equal(link.searchParams.get('remote'),channel);
+    const consent=(action,extra={})=>web('/api/remote-consent?remote='+channel,
       {action,userId:payer.id,request:link.searchParams.get('request'),...extra});
     assert.equal((await (await consent('status')).json()).booking,true);
     const callback=new URL((await (await consent('approve',{booking:true})).json()).next);
@@ -197,7 +200,7 @@ try{
       lines:[{member:'self',plan:'OPEN_GYM'},{member,plan:'PERSONAL_TRAINING',count:1},{member,plan:'DUO_TRAINING',count:1}]});
     assert.equal(draft.status,'DRAFT_ONLY');
     const reviewUrl=new URL(draft.url);
-    assert.equal(reviewUrl.searchParams.get('remote'),'one-dot');
+    assert.equal(reviewUrl.searchParams.get('remote'),channel);
     const response=await consent('review',{request:null,key:reviewUrl.searchParams.get('agentReview')});
     assert.equal(response.status,200,'retrieve draft');
     const {change,...selection}=await response.json();
@@ -229,7 +232,7 @@ try{
   const useReviewedQuote=!productionClient || productionChat;
   let returnPath='';
   if(connectOne){
-    sessionStorage.setItem('baly.agent.return.'+payer.id+'.'+quote.batchId,'one-dot');
+    sessionStorage.setItem('baly.agent.return.'+payer.id+'.'+quote.batchId,channel);
     window.location.replace=path=>{returnPath=path;reloads++;};
   }
   const beforeReviewedStart={httpRequests,quoteRequests};
@@ -285,7 +288,7 @@ try{
   }
   await client.continueFamilySplitPayment(second.familySplitBatchId,payer.id,second.familySplitItemId);
   const complete=await store.getClubState('isolated-chat');
-  if(connectOne)assert.equal(returnPath,'/?workspace=my_membership&returnAgent=one-dot');
+  if(connectOne)assert.equal(returnPath,'/?workspace=my_membership&returnAgent='+channel);
   const beneficiary=individual ? payer:child;
   assert.equal(complete.payload.users.find(user=>user.id===beneficiary.id).personalTrainingRemaining,connectOne?1:2);
   assert.equal(complete.payload.users.find(user=>user.id===beneficiary.id).duoTrainingRemaining,1);

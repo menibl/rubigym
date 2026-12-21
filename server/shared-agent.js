@@ -11,11 +11,18 @@ const deny=()=>new Response(null,{status:404,headers:{'Cache-Control':'no-store'
 export async function sharedAgent(req,env,identity,link,consent){
   const url=new URL(req.url), origin=url.origin;
   if(origin!==env.BALY_REMOTE_PILOT_ORIGIN || env.BALY_SHARED_READ_ENABLED!=='true') return deny();
-  const club=env.CLUB_ID||'baly-wellness',store=env.STATE_STORE,agent=link.split('-')[1];
-  const one=link.startsWith('one-') && env.BALY_CONNECT_ONE==='true';
+  const club=env.CLUB_ID||'baly-wellness',store=env.STATE_STORE;
+  const unified=link==='unified'||link.startsWith('two-');
+  let agent=link.split('-')[1];
+  if(unified&&!consent)agent=url.searchParams.get('client_id')==='baly-claude-pilot'?'claude':'dot';
+  const one=(unified||link.startsWith('one-')) && env.BALY_CONNECT_ONE==='true';
   const actions=one||link.startsWith('actions-');
-  const prefix='/agents/'+link;
-  const key=(kind,value)=>JSON.stringify([origin,club,link,kind,digest(value||'')]);
+  const prefix='/agents/'+(unified?'unified':link);
+  const channel=()=>unified?'two-'+agent:link;
+  // Only opaque codes and bearer tokens share an index. Consent and
+  // revocation remain scoped to the individual platform and trainee.
+  const key=(kind,value)=>JSON.stringify([origin,club,
+    unified && (kind==='code'||kind==='token')?'unified':channel(),kind,digest(value||'')]);
   const now=Date.now();
   for(const [k,v] of flows) if(v.until<=now) flows.delete(k);
   const authorize=url.pathname===prefix+'/connect/authorize';
@@ -42,12 +49,13 @@ export async function sharedAgent(req,env,identity,link,consent){
     if(flows.has(tokenKey)) lookup=tokenKey;
   }
   if(lookup) flow=flows.get(lookup);
+  if(unified && flow)agent=flow.agent;
   if(!flow){
     if(input?.action==='status'&&!input.request) return Response.json({active:false},{headers:{'Cache-Control':'no-store'}});
     if(input?.action==='status') return statusError('restart');
     if(consent||exchange) return deny();
     if(authorize && flows.size>=1000) return new Response(null,{status:429});
-    flow={handle:createReadConnection(Date.now,agent),nonce:randomUUID(),until:now+300000};
+    flow={agent,handle:createReadConnection(Date.now,agent),nonce:randomUUID(),until:now+300000};
   }
   if(who){
     const id=who.account.user_id;
@@ -86,10 +94,11 @@ export async function sharedAgent(req,env,identity,link,consent){
         {agent,link:flow.link,live,...(one?{selfSession:session}:{})})
     }});
     const value=await flow.pilot.run(name,args,session);
-    if(value?.status==='DRAFT_ONLY') return {...value,url:value.url+'&remote='+link};
+    if(value?.status==='DRAFT_ONLY') return {...value,url:value.url+'&remote='+channel()};
     return value;
   }
   const response=await flow.handle(req,{STATE_STORE:store,CLUB_ID:club,BALY_MCP_MODE:'private-read',
+    ...(unified?{consentChannel:channel()}:{}),
     ...(actions?{agentAction,one}:{}),
     BALY_CONNECT_TRAINEE_ID:flow.id||'pending',BALY_MCP_ORIGIN:origin,remotePrefix:prefix,sharedFlow:flow.nonce},async()=>who);
   if(!await valid() || (lookup && flows.get(lookup)!==flow)) return deny();

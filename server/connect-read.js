@@ -86,6 +86,7 @@ export function createReadConnection(clock=Date.now,agent='dot') {
         return json({resource,authorization_servers:[issuer],scopes_supported:scopes,bearer_methods_supported:['header']});
       if (req.method==='GET' && path===issuerPath)
         return json({issuer,authorization_endpoint:issuer+'/connect/authorize',token_endpoint:issuer+'/connect/token',
+          ...(env.consentChannel?{registration_endpoint:issuer+'/connect/register'}:{}),
           authorization_response_iss_parameter_supported:true,scopes_supported:scopes,response_types_supported:['code'],
           grant_types_supported:['authorization_code'],code_challenge_methods_supported:['S256'],token_endpoint_auth_methods_supported:['none']});
       if (req.method==='GET' && path==='/connect/authorize') {
@@ -104,7 +105,7 @@ export function createReadConnection(clock=Date.now,agent='dot') {
         if (pending.size>=100) return json({error:'temporarily_unavailable'},429);
         const key=nonce();
         pending.set(key,{challenge,state,booking,until:now+300000});
-        return report('await_consent',move(url.origin+'/?connect=agent&request='+key+(prefix?'&remote='+prefix.split('/').pop():'')));
+        return report('await_consent',move(url.origin+'/?connect=agent&request='+key+(prefix?'&remote='+(env.consentChannel||prefix.split('/').pop()):'')));
       }
       if (req.method!=='POST') return json({},405,{Allow:'POST'});
       if (Number(req.headers.get('content-length'))>16384) return json({},413);
@@ -166,7 +167,7 @@ export function createReadConnection(clock=Date.now,agent='dot') {
       }
       if (path!=='/mcp') return denied();
       const challenge=()=>json({error:'invalid_token'},401,{
-        'WWW-Authenticate':'Bearer resource_metadata="'+url.origin+protectedPath+prefix+'/mcp", scope="'+scope+'"'});
+        'WWW-Authenticate':'Bearer resource_metadata="'+url.origin+protectedPath+prefix+'/mcp", scope="'+(env.consentChannel?scopes.join(' '):scope)+'"'});
       const current=grant;
       const rpc=type==='application/json'?await req.json().catch(()=>null):null;
       const discovery=rpc?.jsonrpc==='2.0' && ['initialize','ping','tools/list','notifications/initialized',
@@ -198,6 +199,11 @@ export function createReadConnection(clock=Date.now,agent='dot') {
       if (rpc.method==='prompts/list') return result({prompts:[]});
       if (rpc.method==='ping') return result({});
       const enabledActions=env.one?[...actionTools,...purchaseTools]:actionTools;
+      if(rpc.method==='tools/list' && env.consentChannel){
+        const securitySchemes=[{type:'oauth2',scopes}];
+        return result({tools:[...tools,...enabledActions].map(tool=>({...tool,securitySchemes,
+          _meta:{...tool._meta,securitySchemes}}))});
+      }
       if (rpc.method==='tools/list') return result({tools:pilot?[...tools,...enabledActions]:tools});
       if (rpc.method!=='tools/call') return error(-32601);
       const {name,arguments:args={}}=rpc.params||{};

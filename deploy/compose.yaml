@@ -22,6 +22,7 @@ services:
       BALY_REMOTE_PILOT_ORIGIN: https://balywellness.com
       BALY_SHARED_READ_ENABLED: ${BALY_SHARED_READ_ENABLED:-true}
       BALY_CONNECT_ONE: ${BALY_CONNECT_ONE:-true}
+      BALY_CONNECT_TWO: ${BALY_CONNECT_TWO:-false}
       # Backward-compatible defaults for installations created before the
       # marketing hostname settings were introduced.
       LANDING_DOMAIN: ${LANDING_DOMAIN:-home.${APP_DOMAIN}}

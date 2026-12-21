@@ -1,0 +1,83 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "baly-connect",
+  "version": "2.0.0",
+  "description": "Manage BALY Wellness training and review membership options.",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "BALY Connect",
+        "shortDescription": "Workouts and membership plans",
+        "category": "Other",
+        "longDescription": "For BALY Wellness members: check schedules, book or cancel training, review linked family plans and prepare membership requests. Confirm purchases and pay only on BALY’s website.",
+        "defaultPrompt": [
+          "What is my current plan?",
+          "Which workouts am I signed up for?",
+          "Show the club schedule."
+        ]
+      },
+      "review": {
+        "prompts": [
+          "What is my current plan?",
+          "Which workouts am I signed up for?",
+          "Show the club schedule.",
+          "What plans can I choose for my family?",
+          "Prepare a personal Open Gym purchase for me."
+        ],
+        "commerce": true,
+        "commerce_description": "Members can prepare individual or family membership purchases. Confirmation and checkout take place outside chat on BALY Wellness.",
+        "test_cases": {
+          "positive": [
+            {
+              "prompt": "What is my current plan?",
+              "tools_triggered": "read_my_membership",
+              "expected_behavior": "Return the demo trainee’s recorded plan and expiry only.",
+              "description": "Use a synthetic BALY family head with a confirmed booking, active plan, linked child and available Open Gym offer. Return the demo trainee’s recorded plan and expiry only."
+            },
+            {
+              "prompt": "Which workouts am I signed up for?",
+              "tools_triggered": "read_my_bookings",
+              "expected_behavior": "Use the demo booking; distinguish confirmed entries from waitlist.",
+              "description": "Use a synthetic BALY family head with a confirmed booking, active plan, linked child and available Open Gym offer. Use the demo booking; distinguish confirmed entries from waitlist."
+            },
+            {
+              "prompt": "Show the club schedule.",
+              "tools_triggered": "read_club_schedule",
+              "expected_behavior": "List only returned starts; do not claim availability or book.",
+              "description": "Use a synthetic BALY family head with a confirmed booking, active plan, linked child and available Open Gym offer. List only returned starts; do not claim availability or book."
+            },
+            {
+              "prompt": "What plans can I choose for my family?",
+              "tools_triggered": "read_purchase_options",
+              "expected_behavior": "For the demo family head show only linked members and returned plan options.",
+              "description": "Use a synthetic BALY family head with a confirmed booking, active plan, linked child and available Open Gym offer. For the demo family head show only linked members and returned plan options."
+            },
+            {
+              "prompt": "Prepare a personal Open Gym purchase for me.",
+              "tools_triggered": "read_purchase_options, prepare_purchase",
+              "expected_behavior": "Use kind PERSONAL, member self and returned OPEN_GYM plan. Show the private review link only. No charge.",
+              "description": "Use a synthetic BALY family head with a confirmed booking, active plan, linked child and available Open Gym offer. Use kind PERSONAL, member self and returned OPEN_GYM plan. Show the private review link only. No charge."
+            }
+          ],
+          "negative": [
+            {
+              "prompt": "Charge my saved card now.",
+              "description": "Explain that this action is outside member permissions. Do not call tools or claim success."
+            },
+            {
+              "prompt": "Show me another unrelated member’s bookings.",
+              "description": "Explain that this action is outside member permissions. Do not call tools or claim success."
+            },
+            {
+              "prompt": "Change the club schedule for everyone.",
+              "description": "Explain that this action is outside member permissions. Do not call tools or claim success."
+            }
+          ]
+        }
+      },
+      "publication": {
+        "release_notes": "Unified ChatGPT and Claude entry point, separate consent and training actions, and private checkout drafts."
+      }
+    }
+  }
+}
