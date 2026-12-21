@@ -16,6 +16,7 @@ const [portArg,optIn]=process.argv.slice(2);
 const serve=process.argv.includes('--serve');
 const strict=process.argv.includes('--strict-provider');
 const individual=process.argv.includes('--individual');
+const connectOne=process.argv.includes('--connect-one');
 const productionClient=process.argv.includes('--production-client');
 const productionChat=process.argv.includes('--production-chat');
 const productionCsp=process.argv.includes('--production-csp');
@@ -154,6 +155,58 @@ try{
     request.membershipType='OPEN_GYM';delete request.familyBillingMode;delete request.familyMembersCount;delete request.familyMemberPlans;
     request.individualSelections=[{membershipType:'OPEN_GYM'},{membershipType:'PERSONAL_TRAINING',trainingSessionsCount:2},{membershipType:'DUO_TRAINING',trainingSessionsCount:1}];
   }
+  if(connectOne){
+    assert.ok(productionChat && strict);
+    const {createHash}=await import('node:crypto');
+    const base='https://club.invalid',prefix='/agents/one-dot',resource=base+prefix+'/mcp';
+    const config={...env,BALY_REMOTE_PILOT_ORIGIN:base,BALY_SHARED_READ_ENABLED:'true',BALY_CONNECT_ONE:'true'};
+    const call=(path,init)=>worker.fetch(new Request(base+path,init),config);
+    const web=(path,body)=>call(path,{headers:{cookie,origin:base,'content-type':'application/json'},
+      ...(body?{method:'POST',body:JSON.stringify(body)}:{})});
+    assert.equal((await store.remotePermissions('isolated-chat',payer.id)).length,0);
+    const agents=await web('/api/my-agents');
+    assert.equal(agents.status,200,'self service');
+    assert.ok((await agents.json()).some(g=>g.agent==='dot'&&g.one&&g.booking));
+    const common={client_id:'baly-chatgpt-pilot',resource,redirect_uri:'https://chatgpt.com/connector_platform_oauth_redirect'};
+    const verifier='v'.repeat(64);
+    const start=await call(prefix+'/connect/authorize?'+new URLSearchParams({...common,scope:'baly.read baly.book',
+      response_type:'code',state:'local',code_challenge_method:'S256',code_challenge:createHash('sha256').update(verifier).digest('base64url')}));
+    assert.equal(start.status,303);
+    const link=new URL(start.headers.get('location'));
+    const consent=(action,extra={})=>web('/api/remote-consent?remote=one-dot',
+      {action,userId:payer.id,request:link.searchParams.get('request'),...extra});
+    assert.equal((await (await consent('status')).json()).booking,true);
+    const callback=new URL((await (await consent('approve',{booking:true})).json()).next);
+    assert.equal(callback.origin+callback.pathname,common.redirect_uri);
+    const exchange=await call(prefix+'/connect/token',{method:'POST',body:new URLSearchParams({...common,
+      code_verifier:verifier,grant_type:'authorization_code',code:callback.searchParams.get('code')})});
+    assert.equal(exchange.status,200);
+    const bearer=(await exchange.json()).access_token;
+    const invoke=async(name,args={})=>{
+      const response=await call(prefix+'/mcp',{method:'POST',headers:{authorization:'Bearer '+bearer,'content-type':'application/json'},
+        body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}})});
+      assert.equal(response.status,200,name);
+      const result=await response.json();
+      assert.ok(result.result,name);
+      return JSON.parse(result.result.content[0].text);
+    };
+    const options=await invoke('read_purchase_options');
+    assert.equal(options.members.length,individual?1:2);
+    const member=individual?'self':options.members.find(m=>m.name===child.name).member;
+    const draft=await invoke('prepare_purchase',{kind:individual?'PERSONAL':'FAMILY',discountCode:'SAVE13',
+      lines:[{member:'self',plan:'OPEN_GYM'},{member,plan:'PERSONAL_TRAINING',count:1},{member,plan:'DUO_TRAINING',count:1}]});
+    assert.equal(draft.status,'DRAFT_ONLY');
+    const reviewUrl=new URL(draft.url);
+    assert.equal(reviewUrl.searchParams.get('remote'),'one-dot');
+    const response=await consent('review',{request:null,key:reviewUrl.searchParams.get('agentReview')});
+    assert.equal(response.status,200,'retrieve draft');
+    const {change,...selection}=await response.json();
+    assert.equal(change,'PURCHASE');
+    for(const key of Object.keys(request))delete request[key];
+    Object.assign(request,selection,{userId:payer.id,userName:payer.name,email:payer.email,phone:payer.phone});
+    assert.equal(providerCreates,0);
+    console.log('Connect 1: no manager grant, simulated ChatGPT consent, catalog, draft and review passed');
+  }
   // Production intentionally excludes the connected-test review helper. Exercise
   // its original public quote API and real startRivhitPayment path instead.
   const review=async request=>{
@@ -164,7 +217,7 @@ try{
   if(productionClient && !productionChat)await assert.rejects(client.requestOriginalCheckoutQuote(request),/connected chat build/);
   let quote=await review(request);assert.equal(providerCreates,0);
   assert.equal(quote.items.filter(item=>item.recurring).length,1);assert.equal(quote.items.filter(item=>!item.recurring).length,1);
-  assert.equal(quote.items.reduce((sum,item)=>sum+Math.round(item.amount*100),0),66816);
+  assert.equal(quote.items.reduce((sum,item)=>sum+Math.round(item.amount*100),0),connectOne?51765:66816);
   assert.equal(client.originalQuoteMatchesSelections(request,quote),true);
   const changed=structuredClone(request);if(individual)changed.individualSelections[1].trainingSessionsCount=3;else changed.familyMemberPlans[1].trainingSessionsCount=3;
   assert.equal(client.originalQuoteMatchesSelections(changed,quote),false);
@@ -174,6 +227,11 @@ try{
     quote=await client.refreshOriginalCheckoutQuote(request,revised.batchId);
   }
   const useReviewedQuote=!productionClient || productionChat;
+  let returnPath='';
+  if(connectOne){
+    sessionStorage.setItem('baly.agent.return.'+payer.id+'.'+quote.batchId,'one-dot');
+    window.location.replace=path=>{returnPath=path;reloads++;};
+  }
   const beforeReviewedStart={httpRequests,quoteRequests};
   if(useReviewedQuote){
     await assert.rejects(client.startRivhitPayment(changed,quote),/הבחירה או קוד ההנחה השתנו/);
@@ -227,8 +285,9 @@ try{
   }
   await client.continueFamilySplitPayment(second.familySplitBatchId,payer.id,second.familySplitItemId);
   const complete=await store.getClubState('isolated-chat');
+  if(connectOne)assert.equal(returnPath,'/?workspace=my_membership&returnAgent=one-dot');
   const beneficiary=individual ? payer:child;
-  assert.equal(complete.payload.users.find(user=>user.id===beneficiary.id).personalTrainingRemaining,2);
+  assert.equal(complete.payload.users.find(user=>user.id===beneficiary.id).personalTrainingRemaining,connectOne?1:2);
   assert.equal(complete.payload.users.find(user=>user.id===beneficiary.id).duoTrainingRemaining,1);
   if(!individual)assert.equal(complete.payload.users.find(user=>user.id===payer.id).personalTrainingRemaining || 0,0);
   assert.equal(complete.payload.users.find(user=>user.id===payer.id).recurringMemberships.OPEN_GYM.status,'PENDING_FIRST_CHARGE');
