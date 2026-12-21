@@ -285,7 +285,7 @@ function reloadCompletedBatch(batchId:string,userId:string){
     const marker='baly.agent.return.'+userId+'.'+batchId;
     const target=sessionStorage.getItem(marker);
     sessionStorage.removeItem(marker);
-    if(target==='one-dot'||target==='one-claude'||target==='two-dot'||target==='two-claude'||target==='two-grok'||target==='two-grokbot'||target==='two-local'){
+    if(target==='one-dot'||target==='one-claude'||target==='two-dot'||target==='two-claude'||target==='two-grok'||target==='two-grokbot'||target==='two-groklocal'||target==='two-local'){
       window.location.replace('/?workspace=my_membership&returnAgent='+target);
       return;
     }
