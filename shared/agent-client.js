@@ -1,3 +1,7 @@
+export const museClient=Object.freeze({
+  agent:'muse',client:'baly-meta-muse',redirect:'https://agent.meta.ai/api/hatch/oauth/callback'
+});
+
 // One preconfigured public client for Grok runtimes that switch between
 // registration and authorization. Never add caller-provided destinations.
 export const grokAuto = 'baly-grok-auto';

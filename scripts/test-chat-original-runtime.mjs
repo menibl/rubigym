@@ -20,7 +20,8 @@ const unified=process.argv.includes('--connect-two');
 const connectOne=unified||process.argv.includes('--connect-one');
 const grok=unified&&process.argv.includes('--grok');
 const desktop=grok&&process.argv.includes('--desktop');
-const channel=desktop?'two-groklocal':grok?'two-grokbot':unified?'two-dot':'one-dot';
+const muse=unified&&process.argv.includes('--muse');
+const channel=muse?'two-muse':desktop?'two-groklocal':grok?'two-grokbot':unified?'two-dot':'one-dot';
 const productionClient=process.argv.includes('--production-client');
 const productionChat=process.argv.includes('--production-chat');
 const productionCsp=process.argv.includes('--production-csp');
@@ -171,7 +172,8 @@ try{
     const agents=await web('/api/my-agents');
     assert.equal(agents.status,200,'self service');
     assert.ok((await agents.json()).some(g=>g.agent==='dot'&&g.one&&g.booking));
-    const common=desktop?{client_id:'baly-grok-auto',resource,redirect_uri:'http://localhost:8787/callback'}:
+    const common=muse?{client_id:'baly-meta-muse',resource,redirect_uri:'https://agent.meta.ai/api/hatch/oauth/callback'}:
+      desktop?{client_id:'baly-grok-auto',resource,redirect_uri:'http://localhost:8787/callback'}:
       grok?{client_id:'baly-grok-bot',resource,redirect_uri:'https://www.cursor.com/agents/mcp/oauth/callback'}:
       {client_id:'baly-chatgpt-pilot',resource,redirect_uri:'https://chatgpt.com/connector_platform_oauth_redirect'};
     const verifier='v'.repeat(64);
