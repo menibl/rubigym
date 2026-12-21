@@ -68,10 +68,15 @@ test('parallel fixture grants, client redirects, account boundaries and selectiv
       common.redirect_uri=agent==='groklocal'?'http://localhost:8787/callback':grok?(agent==='grok'?'https://grok.com/connectors-oauth-exchange-code/':
         'https://www.cursor.com/agents/mcp/oauth/callback'):'http://127.0.0.1:41951/callback';
       if(grok)delete common.resource;
+      const redirects=agent==='grokbot'?['http://localhost:8787/callback']:
+        agent==='groklocal'?['https://www.cursor.com/agents/mcp/oauth/callback',common.redirect_uri]:[common.redirect_uri];
       const registration=await call('/connect/register',{method:'POST',headers:{'content-type':'application/json'},
-        body:JSON.stringify({redirect_uris:[common.redirect_uri],token_endpoint_auth_method:'none'})});
+        body:JSON.stringify({redirect_uris:redirects,token_endpoint_auth_method:'none'})});
       assert.equal(registration.status,201);
-      common.client_id=(await registration.json()).client_id;
+      const registered=await registration.json();
+      assert.deepEqual(registered.redirect_uris,redirects);
+      common.client_id=registered.client_id;
+      if(grok)assert.equal(common.client_id,'baly-grok-auto');
     }
     const params=new URLSearchParams({...common,response_type:'code',state:'fixture',scope:mode==='book'?'baly.read baly.book':'baly.read',
       code_challenge_method:'S256',code_challenge:createHash('sha256').update(code_verifier).digest('base64url')});
@@ -193,6 +198,11 @@ test('parallel fixture grants, client redirects, account boundaries and selectiv
   assert.equal((await (await register('https://claude.ai/api/mcp/auth_callback')).json()).client_id,'baly-claude-pilot');
   const [dot2,claude2,other2]=await Promise.all([login('two','dot','book','two'),login('two','claude','book','two'),login('one','dot','book','two')]);
   const [web,bot,desktop]=await Promise.all(['grok','grokbot','groklocal'].map(agent=>login('two',agent,'book','two')));
+  for(const uri of ['http://localhost:8787/callback?next=x','https://www.cursor.com.evil.invalid/agents/mcp/oauth/callback']){
+    assert.equal((await bot.call('/connect/register',{method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify({redirect_uris:['http://localhost:8787/callback',uri]})})).status,400);
+    assert.equal((await bot.call('/connect/authorize?'+new URLSearchParams({client_id:'baly-grok-auto',redirect_uri:uri}))).status,404);
+  }
   for(const method of ['initialize','tools/list']){
     const request={method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:1,jsonrpc:'2.0',method})};
     const challenge=await bot.call('/mcp',request);
