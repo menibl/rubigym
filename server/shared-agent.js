@@ -12,7 +12,8 @@ export async function sharedAgent(req,env,identity,link,consent){
   const url=new URL(req.url), origin=url.origin;
   if(origin!==env.BALY_REMOTE_PILOT_ORIGIN || env.BALY_SHARED_READ_ENABLED!=='true') return deny();
   const club=env.CLUB_ID||'baly-wellness',store=env.STATE_STORE,agent=link.split('-')[1];
-  const actions=link.startsWith('actions-');
+  const one=link.startsWith('one-') && env.BALY_CONNECT_ONE==='true';
+  const actions=one||link.startsWith('actions-');
   const prefix='/agents/'+link;
   const key=(kind,value)=>JSON.stringify([origin,club,link,kind,digest(value||'')]);
   const now=Date.now();
@@ -50,34 +51,46 @@ export async function sharedAgent(req,env,identity,link,consent){
   }
   if(who){
     const id=who.account.user_id;
-    const grant=(await store.remotePermissions(club,id)).find(r=>r.agent===agent);
+    if(one && input.request && ['status','approve','cancel'].includes(input.action)){
+      if(!who.session.tokenHash || who.stateAccess?.user_exists===false)return deny();
+      if(!flow.consentSession){
+        if(input.action!=='status')return deny();
+        flow.consentSession=who.session.tokenHash;
+      }
+      if(flow.consentSession!==who.session.tokenHash)return deny();
+    }
+    const grant=one?{booking:true,link:flow.nonce}:(await store.remotePermissions(club,id)).find(r=>r.agent===agent);
     if(input.action==='status' && (!grant || (actions && grant.booking!==true))) return statusError('permission');
     if(!grant || (actions && grant.booking!==true) || (flow.id && (flow.id!==id||flow.link!==grant.link))) return deny();
     flow.id=id;
     flow.link=grant.link;
   }
-  const valid=async()=>!flow.id || (await store.remotePermissions(club,flow.id)).some(r=>r.agent===agent&&r.link===flow.link&&(!actions||r.booking===true));
+  const valid=async()=>!flow.id || one || (await store.remotePermissions(club,flow.id)).some(r=>r.agent===agent&&r.link===flow.link&&(!actions||r.booking===true));
   if(!await valid() || (lookup && flows.get(lookup)!==flow)) return deny();
   if(actions && authorize && !url.searchParams.get('scope')?.split(' ').includes('baly.book'))
     return Response.json({error:'invalid_scope',error_description:'Request baly.read and baly.book or use the read-only connector.'},{status:400});
   const live=()=>flow.until>Date.now() && flows.get(key('active',flow.id))===flow;
   if(input?.action==='review'){
     const summary=live() && who.session.tokenHash && flow.pilot?.review(input.key,who.session.tokenHash);
+    if(summary?.change==='PURCHASE'){
+      const state=await store.getClubState(club);
+      if(!live()||!flow.pilot.checkReview(summary,state.payload))return deny();
+    }
     return summary?Response.json(summary,{headers:{'Cache-Control':'private, no-store'}}):deny();
   }
   async function agentAction(name,session,args){
     if(!flow.id || !session || !live() || !await valid()) return null;
-    flow.pilot??=actionPilot({club,id:flow.id,origin,live,store:{
+    flow.pilot??=actionPilot({club,id:flow.id,origin,live,one,store:{
       getClubState:()=>store.getClubState(club),
       changeCalendarBooking:(_,id,operation,revision)=>store.changeRemoteBooking(club,id,operation,revision,
-        {agent,link:flow.link,live})
+        {agent,link:flow.link,live,...(one?{selfSession:session}:{})})
     }});
     const value=await flow.pilot.run(name,args,session);
     if(value?.status==='DRAFT_ONLY') return {...value,url:value.url+'&remote='+link};
     return value;
   }
   const response=await flow.handle(req,{STATE_STORE:store,CLUB_ID:club,BALY_MCP_MODE:'private-read',
-    ...(actions?{agentAction}:{}),
+    ...(actions?{agentAction,one}:{}),
     BALY_CONNECT_TRAINEE_ID:flow.id||'pending',BALY_MCP_ORIGIN:origin,remotePrefix:prefix,sharedFlow:flow.nonce},async()=>who);
   if(!await valid() || (lookup && flows.get(lookup)!==flow)) return deny();
   if(authorize && !lookup && response.status===303){
