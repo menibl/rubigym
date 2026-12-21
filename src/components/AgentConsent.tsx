@@ -1,3 +1,4 @@
+import {localClient} from '../../shared/agent-client.js';
 import React, {useState,useEffect,useRef} from 'react';
 
 export function AgentConsent({userId,name}:{userId:string;name:string}) {
@@ -26,7 +27,9 @@ export function AgentConsent({userId,name}:{userId:string;name:string}) {
       const data=await response.json();
       if(data.next) {
         const next=new URL(data.next);
-        if(remote && state?.agent==='claude'){
+        if(remote==='two-local' && state?.agent==='local'){
+          if(!localClient(next.origin+next.pathname)||next.username||next.password||next.hash)throw Error();
+        }else if(remote && state?.agent==='claude'){
           if(next.origin!=='https://claude.ai'||next.pathname!=='/api/mcp/auth_callback') throw Error();
         } else if(next.origin!=='https://chatgpt.com'||next.pathname!=='/connector_platform_oauth_redirect') throw Error();
         window.location.assign(next.href);
@@ -48,9 +51,10 @@ export function AgentConsent({userId,name}:{userId:string;name:string}) {
       <button type="button" className="p-3" disabled={busy} onClick={()=>send('status')}>בדיקת מצב בלבד</button></div> :
       !state ? <p>בודקים את הבקשה…</p> : <>
         {state.pending ? <>
-          <p>האם לאפשר ל־{state.agent==='claude'?'Claude':'ChatGPT'} ולסוכנים המחוברים אליו לקרוא את המנוי והתוקף, ההרשמות וההמתנות הקרובות, יתרות אימונים ולוח המועדון למשך 15 דקות?</p>
+          <p>האם לאפשר ל־{state.agent==='local'?'סוכן מקומי במחשב זה':state.agent==='claude'?'Claude':'ChatGPT'} לקרוא את המנוי והתוקף, ההרשמות וההמתנות הקרובות, יתרות אימונים ולוח המועדון {remote?.startsWith('two-')?'עד 90 יום, גם לאחר יציאה מהאתר, בחידוש אוטומטי בסוכן תומך':'למשך 15 דקות'}?</p>
+          {state.agent==='local'&&<p>זהות היישום המקומי אינה מאומתת. אשרו רק אם הפעלתם אותו בעצמכם במחשב הזה. חיבור חדש מחליף את הסוכן המקומי הקודם.</p>}
           {state.booking && <p>הסוכן יוכל גם לרשום ולבטל אימונים קבוצתיים ו־Open Gym ללא אישור נוסף באתר. ייתכנו כניסה להמתנה, ניצול כרטיסייה או נקודה בביטול מאוחר.</p>}
-          {remote?.startsWith('one-')&&<p>הסוכן יוכל לקרוא את קטלוג המסלולים ולהכין טיוטות רכישה והקפאה. בחשבון ראש משפחה הוא יראה גם שמות בני משפחה משויכים, מסלולים ותוקף.</p>}
+          {(remote?.startsWith('one-')||remote?.startsWith('two-'))&&<p>הסוכן יוכל לקרוא את קטלוג המסלולים ולהכין טיוטות רכישה והקפאה. בחשבון ראש משפחה הוא יראה גם שמות בני משפחה משויכים, מסלולים ותוקף.</p>}
           <p>אין הרשאה לשינוי מנוי או לתשלום ללא אישור באתר.</p>
           <p>אשרו רק אם התחלתם את החיבור בעצמכם. אישור יחליף חיבור קודם. לניתוק חזרו אל <a className="underline" href={remote?'/?connect=agent&remote='+encodeURIComponent(remote):'/?connect=agent'}>ניהול החיבור</a>.</p>
           <button disabled={busy} className="rounded-xl bg-amber-300 text-black p-3" onClick={()=>send('approve')}>{state.booking?'אישור קריאה, הרשמה וביטול אימונים':'אישור קריאה בלבד'}</button>
