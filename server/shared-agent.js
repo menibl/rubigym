@@ -1,3 +1,4 @@
+import {localClient} from '../shared/agent-client.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {createReadConnection} from './connect-read.js';
 import {actionPilot} from './connect-actions.js';
@@ -13,6 +14,8 @@ export async function sharedAgent(req,env,identity,link,consent){
   if(origin!==env.BALY_REMOTE_PILOT_ORIGIN || env.BALY_SHARED_READ_ENABLED!=='true') return deny();
   const club=env.CLUB_ID||'baly-wellness',store=env.STATE_STORE;
   const unified=link==='unified'||link.startsWith('two-');
+  const durableStore=unified && store.agents;
+  let durable,native;
   let agent=link.split('-')[1];
   if(unified&&!consent)agent=url.searchParams.get('client_id')==='baly-claude-pilot'?'claude':'dot';
   const one=(unified||link.startsWith('one-')) && env.BALY_CONNECT_ONE==='true';
@@ -29,10 +32,32 @@ export async function sharedAgent(req,env,identity,link,consent){
   const exchange=url.pathname===prefix+'/connect/token';
   const bearer=req.headers.get('authorization')?.match(/^Bearer ([\w-]{43})$/i)?.[1];
   if(authorize && req.headers.has('authorization')) return deny();
+  if(unified && authorize){
+    const redirect=url.searchParams.get('redirect_uri'),client=localClient(redirect);
+    if(client && client===url.searchParams.get('client_id')){
+      native={client,redirect};
+      agent='local';
+    }
+  }
   let flow,lookup,who,body,input;
   if(req.method==='POST'){
     body=await req.clone().text();
     if(Buffer.byteLength(body)>16384) return deny();
+  }
+  if(exchange && durableStore && req.method==='POST'){
+    const p=new URLSearchParams(body);
+    if(p.get('grant_type')==='refresh_token'){
+      const json=(data,status)=>Response.json(data,{status,headers:{'Cache-Control':'no-store',Pragma:'no-cache'}});
+      const invalid=()=>json({error:'invalid_grant'},400);
+      const token=p.get('refresh_token'),client=p.get('client_id');
+      if(req.headers.has('cookie')||req.headers.has('authorization')||
+        req.headers.get('content-type')?.split(';')[0]!=='application/x-www-form-urlencoded'||
+        new Set(p.keys()).size!==[...p.keys()].length||!client||!token||!/^[-\w]{43}$/.test(token)||
+        (p.has('resource')&&p.get('resource')!==origin+prefix+'/mcp')||
+        (p.has('scope')&&!['baly.read baly.book','baly.book baly.read'].includes(p.get('scope'))))return invalid();
+      const result=await durableStore.issue(club,origin,client,token);
+      return result?json(result,200):invalid();
+    }
   }
   if(consent){
     if(req.method!=='POST'||req.headers.get('origin')!==origin) return deny();
@@ -40,10 +65,36 @@ export async function sharedAgent(req,env,identity,link,consent){
     if(who?.account?.role!=='TRAINEE'||who.session.club_id!==club||who.account.user_id!==who.session.user_id) return deny();
     input=JSON.parse(body);
     if(input.userId!==who.account.user_id) return deny();
+    if(durableStore && (input.action==='revoke'||(!input.request && input.action==='status')||input.action==='review')){
+      if(!who.session.tokenHash || req.headers.get('content-type')?.split(';')[0]!=='application/json')return deny();
+      const current=key('active',input.userId);
+      if(input.action==='revoke'){
+        await durableStore.revoke(club,origin,input.userId,agent);
+        flows.delete(current);
+        return Response.json({active:false},{headers:{'Cache-Control':'no-store'}});
+      }
+      durable=await durableStore.status(club,origin,input.userId,agent);
+      if(input.action==='status')return Response.json({active:!!durable,booking:!!durable,agent,expires:durable?.expires},
+        {headers:{'Cache-Control':'no-store'}});
+      if(!durable||flows.get(current)?.nonce!==durable.grant_id)return deny();
+    }
     lookup=key('pending',input.request);
     if(input.action==='review'||input.action==='revoke'||(!input.request && input.action==='status')) lookup=key('active',input.userId);
     req=new Request(origin+'/api/connect-read',{method:'POST',headers:req.headers,body});
   }else if(exchange) lookup=key('code',new URLSearchParams(body).get('code'));
+  else if(bearer && durableStore && url.pathname===prefix+'/mcp'){
+    durable=await durableStore.access(club,origin,bearer);
+    if(durable){
+      agent=durable.agent;
+      lookup=key('active',durable.user_id);
+      const cached=flows.get(lookup);
+      if(cached?.access!==durable.access_digest){
+        const id=durable.user_id,nonce=durable.grant_id;
+        flows.set(lookup,{agent,id,nonce,link:nonce,access:durable.access_digest,
+          until:new Date(durable.access_until).getTime(),handle:createReadConnection(Date.now,agent)});
+      }
+    }
+  }
   else if(bearer){
     const tokenKey=key('token',bearer);
     if(flows.has(tokenKey)) lookup=tokenKey;
@@ -55,7 +106,7 @@ export async function sharedAgent(req,env,identity,link,consent){
     if(input?.action==='status') return statusError('restart');
     if(consent||exchange) return deny();
     if(authorize && flows.size>=1000) return new Response(null,{status:429});
-    flow={agent,handle:createReadConnection(Date.now,agent),nonce:randomUUID(),until:now+300000};
+    flow={agent,handle:createReadConnection(Date.now,agent,native),nonce:randomUUID(),until:now+300000};
   }
   if(who){
     const id=who.account.user_id;
@@ -79,7 +130,7 @@ export async function sharedAgent(req,env,identity,link,consent){
     return Response.json({error:'invalid_scope',error_description:'Request baly.read and baly.book or use the read-only connector.'},{status:400});
   const live=()=>flow.until>Date.now() && flows.get(key('active',flow.id))===flow;
   if(input?.action==='review'){
-    const summary=live() && who.session.tokenHash && flow.pilot?.review(input.key,who.session.tokenHash);
+    const summary=live() && who.session.tokenHash && flow.pilot?.review(input.key,durable?.grant_id||who.session.tokenHash);
     if(summary?.change==='PURCHASE'){
       const state=await store.getClubState(club);
       if(!live()||!flow.pilot.checkReview(summary,state.payload))return deny();
@@ -91,14 +142,14 @@ export async function sharedAgent(req,env,identity,link,consent){
     flow.pilot??=actionPilot({club,id:flow.id,origin,live,one,store:{
       getClubState:()=>store.getClubState(club),
       changeCalendarBooking:(_,id,operation,revision)=>store.changeRemoteBooking(club,id,operation,revision,
-        {agent,link:flow.link,live,...(one?{selfSession:session}:{})})
+        {agent,link:flow.link,live,...(durable?{durable}:one?{selfSession:session}:{})})
     }});
     const value=await flow.pilot.run(name,args,session);
     if(value?.status==='DRAFT_ONLY') return {...value,url:value.url+'&remote='+channel()};
     return value;
   }
   const response=await flow.handle(req,{STATE_STORE:store,CLUB_ID:club,BALY_MCP_MODE:'private-read',
-    ...(unified?{consentChannel:channel()}:{}),
+    ...(unified?{consentChannel:channel(),durableStore,durable}:{}),
     ...(actions?{agentAction,one}:{}),
     BALY_CONNECT_TRAINEE_ID:flow.id||'pending',BALY_MCP_ORIGIN:origin,remotePrefix:prefix,sharedFlow:flow.nonce},async()=>who);
   if(!await valid() || (lookup && flows.get(lookup)!==flow)) return deny();
@@ -117,6 +168,7 @@ export async function sharedAgent(req,env,identity,link,consent){
       for(const [k,v] of flows) if(v===flow) flows.delete(k);
     }
   }else if(exchange && response.ok){
+    if(durableStore){flows.delete(lookup);return response;}
     const active=key('active',flow.id),previous=flows.get(active);
     if(previous) for(const [k,v] of flows) if(v===previous) flows.delete(k);
     flows.delete(lookup);

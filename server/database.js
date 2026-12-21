@@ -1,6 +1,7 @@
 import pg from 'pg';
 import {changedAccountUsers,persistAccountIdentity} from './account-identity-sync.js';
 import {accountLoginContacts} from './calendar-viewer.js';
+import {agentSchema,agentStore} from './agent-store.js';
 import {createPostgresPoolLifecycle} from './postgres-pool-lifecycle.js';
 import { deleteClubUser, removeDeletedUserData } from '../shared/user-deletion.js';
 import { validateUsernameChange } from '../shared/username-change.js';
@@ -214,6 +215,7 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
     ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS last_error text;
   `);
   await pool.query(bookingLedgerSchema);
+  await pool.query(agentSchema);
   const writeBookingState = async (client, clubId, payload, revision, previous) => {
     await client.query('UPDATE club_state SET payload=$2,revision=$3,updated_at=now() WHERE club_id=$1', [clubId, payload, revision]);
     const members = (payload.users || []).map(user => ({ id: user.id, registrationIncomplete: user.registrationIncomplete ?? null }));
@@ -223,6 +225,7 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
   };
   return {
     supportsAtomicAccountIdentitySync: true,
+    agents:agentStore(pool),
     async changeRemoteBooking(clubId, actorId, input, expectedRevision, grant) {
       if (!grant?.link || !grant.agent || !grant.live()) return {rejected:true};
       return commitCalendarBooking(pool, clubId, actorId, input, writeBookingState, expectedRevision, grant);

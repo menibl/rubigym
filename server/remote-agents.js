@@ -1,3 +1,4 @@
+import {localClient} from '../shared/agent-client.js';
 import {createReadConnection} from './connect-read.js';
 import {sharedAgent} from './shared-agent.js';
 
@@ -38,7 +39,7 @@ export async function remoteAgents(req,env,identity){
     const consent=url.pathname==='/api/remote-consent';
     const link=consent?url.searchParams.get('remote'):url.pathname.split('/agents/')[1]?.split('/')[0];
     const unified=env.BALY_CONNECT_TWO==='true' && env.BALY_CONNECT_ONE==='true' && sharedEnabled &&
-      (consent ? /^two-(dot|claude)$/.test(link) : link==='unified');
+      (consent ? /^two-(dot|claude|local)$/.test(link) : link==='unified');
     const shared=unified || /^(shared|actions)-(dot|claude)$/.test(link) ||
       (env.BALY_CONNECT_ONE==='true' && /^one-(dot|claude)$/.test(link));
     if(!shared && (!link||!/^([a-f0-9]{8}-([a-f0-9]{4}-){3}[a-f0-9]{12})$/.test(link))) return denied();
@@ -49,16 +50,16 @@ export async function remoteAgents(req,env,identity){
       const body=await req.text();
       if(Buffer.byteLength(body)>8192)return denied();
       const data=JSON.parse(body);
-      // Idempotent registration: resolve only the two known public clients.
+      // Known cloud clients or native MCP loopback callbacks with PKCE.
       // No caller-supplied callback, secret, display name or scope is persisted.
       const redirect=Array.isArray(data?.redirect_uris)&&data.redirect_uris.length===1&&data.redirect_uris[0];
       const client=redirect==='https://claude.ai/api/mcp/auth_callback'?'baly-claude-pilot':
-        redirect==='https://chatgpt.com/connector_platform_oauth_redirect'?'baly-chatgpt-pilot':null;
+        redirect==='https://chatgpt.com/connector_platform_oauth_redirect'?'baly-chatgpt-pilot':localClient(redirect);
       if(!client)return Response.json({error:'invalid_redirect_uri'},{status:400});
       if(data.token_endpoint_auth_method!==undefined && data.token_endpoint_auth_method!=='none')
         return Response.json({error:'invalid_client_metadata'},{status:400});
       return Response.json({client_id:client,redirect_uris:[redirect],token_endpoint_auth_method:'none',
-        response_types:['code'],grant_types:['authorization_code'],scope:'baly.read baly.book'},
+        response_types:['code'],grant_types:store.agents?['authorization_code','refresh_token']:['authorization_code'],scope:'baly.read baly.book'},
         {status:201,headers:{'Cache-Control':'no-store'}});
     }
     if(!consent && ![prefix+'/mcp',prefix+'/connect/authorize',prefix+'/connect/token',
