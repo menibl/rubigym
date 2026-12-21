@@ -119,6 +119,15 @@ export function createReadConnection(clock=Date.now,agent='dot',native) {
         const body=await req.json();
         if (body.userId!==id || binding!==context) return report('wrong_account',denied());
         const item=pending.get(body.request);
+        if(env.privateLookup){
+          if(body.action==='approve' && body.renewable!==true)return denied();
+          if(body.action==='revoke' && !await env.privateLookup('revoke',who.session.tokenHash))return denied();
+          if(body.action==='status'){
+            const saved=await env.privateLookup('status',who.session.tokenHash);
+            return report(item?'pending':'no_pending',json({renewable:true,pending:!!item,
+              active:typeof saved?.booking==='boolean',booking:item?!!item.booking:!!saved?.booking}));
+          }
+        }
         if (body.action==='revoke') { grant=undefined; pending.clear(); return report('revoked',json({active:false})); }
         if (body.action==='status') return report(item?'pending':'no_pending',json({active:!!grant,pending:!!item,
           ...(prefix?{agent}:{}),...(item?.booking||(!item&&grant?.booking)?{booking:true}:{})}));
@@ -142,6 +151,11 @@ export function createReadConnection(clock=Date.now,agent='dot',native) {
         const p=new URLSearchParams(await req.text()), verifier=p.get('code_verifier');
         if (!unique(p)) return report('duplicate',json({error:'invalid_grant'},400));
         if (p.get('client_id')!==client) return report('client',json({error:'invalid_grant'},400));
+        if(env.privateLookup && p.get('grant_type')==='refresh_token'){
+          if(req.headers.has('authorization') || (p.has('resource')&&p.get('resource')!==resource))return invalid();
+          const renewed=await env.privateLookup('renew',p.get('refresh_token'),p.get('scope'));
+          return renewed?report('refresh_ok',json(renewed,200,{'Cache-Control':'no-store',Pragma:'no-cache'})):report('refresh_rejected',json({error:'invalid_grant'},400));
+        }
         if (p.get('grant_type')!=='authorization_code') return report('grant_type',json({error:'invalid_grant'},400));
         if ((!optionalResource||p.has('resource')) && p.get('resource')!==resource) return report('resource',json({error:'invalid_grant'},400));
         if (p.get('redirect_uri')!==redirect) return report('redirect',json({error:'invalid_grant'},400));
@@ -164,8 +178,8 @@ export function createReadConnection(clock=Date.now,agent='dot',native) {
         }
         if(env.durableStore){
           grant=undefined;
-          const issued=await env.durableStore.issue(club,url.origin,client,null,{id,agent,redirect,session:authorized.session});
-          return issued?json(issued):json({error:'invalid_grant'},400);
+          const issued=await env.durableStore.issue(club,url.origin,client,null,{id,agent,redirect,session:authorized.session,booking:authorized.booking});
+          return issued?report('issued',json(issued,200,{'Cache-Control':'no-store',Pragma:'no-cache'})):json({error:'invalid_grant'},400);
         }
         const token=nonce();
         grant={booking:authorized.booking,session:authorized.session,token:hash(token),until:clock()+900000,calls:0,reset:0};
@@ -178,7 +192,7 @@ export function createReadConnection(clock=Date.now,agent='dot',native) {
       if(env.durable && !grant){
         const token=req.headers.get('authorization')?.slice(7);
         if(!token)return challenge();
-        grant={session:env.durable.grant_id,token:hash(token),booking:true,calls:0,reset:0,
+        grant={session:env.durable.grant_id,token:hash(token),booking:env.durable.booking!==false,calls:0,reset:0,
           until:new Date(env.durable.access_until).getTime()};
       }
       const current=grant;
