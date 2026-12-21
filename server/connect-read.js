@@ -182,6 +182,7 @@ export function createReadConnection(clock=Date.now,agent='dot',native) {
       }
       const current=grant;
       const rpc=type==='application/json'?await req.json().catch(()=>null):null;
+      if(['initialize','tools/list','tools/call'].includes(rpc?.method))env.agentTrace?.(rpc.method);
       const discovery=rpc?.jsonrpc==='2.0' && ['initialize','ping','tools/list','notifications/initialized',
         'resources/list','resources/templates/list','prompts/list'].includes(rpc.method);
       if (grok || !discovery || req.headers.has('authorization')) {
