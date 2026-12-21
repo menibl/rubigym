@@ -1,3 +1,9 @@
+export const grokClients = Object.freeze([
+  {agent:'grokbot',client:'baly-grok-bot',redirect:'https://www.cursor.com/agents/mcp/oauth/callback'},
+  {agent:'grok',client:'baly-grok-web',redirect:'https://grok.com/connectors-oauth-exchange-code/'}
+]);
+export const grokChannel = value => grokClients.some(c=>'two-'+c.agent===value);
+
 // Public native clients only. Never accept arbitrary origins or return paths.
 export function localClient(uri){
   const match=typeof uri==='string' && /^http:\/\/(127\.0\.0\.1|localhost):(\d{4,5})\/(callback|oauth\/callback|oauth2callback)$/.exec(uri);

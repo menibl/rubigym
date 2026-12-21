@@ -18,7 +18,8 @@ const strict=process.argv.includes('--strict-provider');
 const individual=process.argv.includes('--individual');
 const unified=process.argv.includes('--connect-two');
 const connectOne=unified||process.argv.includes('--connect-one');
-const channel=unified?'two-dot':'one-dot';
+const grok=unified&&process.argv.includes('--grok');
+const channel=grok?'two-grokbot':unified?'two-dot':'one-dot';
 const productionClient=process.argv.includes('--production-client');
 const productionChat=process.argv.includes('--production-chat');
 const productionCsp=process.argv.includes('--production-csp');
@@ -160,7 +161,7 @@ try{
   if(connectOne){
     assert.ok(productionChat && strict);
     const {createHash}=await import('node:crypto');
-    const base='https://club.invalid',prefix=unified?'/agents/unified':'/agents/one-dot',resource=base+prefix+'/mcp';
+    const base='https://club.invalid',prefix=grok?'/agents/grok':unified?'/agents/unified':'/agents/one-dot',resource=base+prefix+'/mcp';
     const config={...env,BALY_REMOTE_PILOT_ORIGIN:base,BALY_SHARED_READ_ENABLED:'true',BALY_CONNECT_ONE:'true',BALY_CONNECT_TWO:String(unified)};
     const call=(path,init)=>worker.fetch(new Request(base+path,init),config);
     const web=(path,body)=>call(path,{headers:{cookie,origin:base,'content-type':'application/json'},
@@ -169,7 +170,8 @@ try{
     const agents=await web('/api/my-agents');
     assert.equal(agents.status,200,'self service');
     assert.ok((await agents.json()).some(g=>g.agent==='dot'&&g.one&&g.booking));
-    const common={client_id:'baly-chatgpt-pilot',resource,redirect_uri:'https://chatgpt.com/connector_platform_oauth_redirect'};
+    const common=grok?{client_id:'baly-grok-bot',resource,redirect_uri:'https://www.cursor.com/agents/mcp/oauth/callback'}:
+      {client_id:'baly-chatgpt-pilot',resource,redirect_uri:'https://chatgpt.com/connector_platform_oauth_redirect'};
     const verifier='v'.repeat(64);
     const start=await call(prefix+'/connect/authorize?'+new URLSearchParams({...common,scope:'baly.read baly.book',
       response_type:'code',state:'local',code_challenge_method:'S256',code_challenge:createHash('sha256').update(verifier).digest('base64url')}));
@@ -206,7 +208,7 @@ try{
         const freshRead=()=>freshWorker(new Request(resource,{method:'POST',
           headers:{authorization:'Bearer '+bearer,'content-type':'application/json'},
           body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'})}),
-          {...config,STATE_STORE:check},null,'unified',false);
+          {...config,STATE_STORE:check},null,grok?'grok':'unified',false);
         const listing=await freshRead();
         assert.equal(listing.status,200);
         assert.equal((await listing.json()).result.tools.length,9);
@@ -253,7 +255,7 @@ try{
     for(const key of Object.keys(request))delete request[key];
     Object.assign(request,selection,{userId:payer.id,userName:payer.name,email:payer.email,phone:payer.phone});
     assert.equal(providerCreates,0);
-    console.log('Connect 1: no manager grant, simulated ChatGPT consent, catalog, draft and review passed');
+    console.log(channel+': no manager grant, simulated consent, catalog, draft and review passed');
   }
   // Production intentionally excludes the connected-test review helper. Exercise
   // its original public quote API and real startRivhitPayment path instead.

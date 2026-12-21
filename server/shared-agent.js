@@ -1,4 +1,4 @@
-import {localClient} from '../shared/agent-client.js';
+import {localClient,grokClients,grokChannel} from '../shared/agent-client.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {createReadConnection} from './connect-read.js';
 import {actionPilot} from './connect-actions.js';
@@ -13,26 +13,31 @@ export async function sharedAgent(req,env,identity,link,consent){
   const url=new URL(req.url), origin=url.origin;
   if(origin!==env.BALY_REMOTE_PILOT_ORIGIN || env.BALY_SHARED_READ_ENABLED!=='true') return deny();
   const club=env.CLUB_ID||'baly-wellness',store=env.STATE_STORE;
-  const unified=link==='unified'||link.startsWith('two-');
+  const grok=link==='grok'||grokChannel(link);
+  const unified=grok||link==='unified'||link.startsWith('two-');
   const durableStore=unified && store.agents;
   let durable,native;
   let agent=link.split('-')[1];
   if(unified&&!consent)agent=url.searchParams.get('client_id')==='baly-claude-pilot'?'claude':'dot';
   const one=(unified||link.startsWith('one-')) && env.BALY_CONNECT_ONE==='true';
   const actions=one||link.startsWith('actions-');
-  const prefix='/agents/'+(unified?'unified':link);
+  const prefix='/agents/'+(grok?'grok':unified?'unified':link);
   const channel=()=>unified?'two-'+agent:link;
   // Only opaque codes and bearer tokens share an index. Consent and
   // revocation remain scoped to the individual platform and trainee.
   const key=(kind,value)=>JSON.stringify([origin,club,
-    unified && (kind==='code'||kind==='token')?'unified':channel(),kind,digest(value||'')]);
+    unified && (kind==='code'||kind==='token')?prefix:channel(),kind,digest(value||'')]);
   const now=Date.now();
   for(const [k,v] of flows) if(v.until<=now) flows.delete(k);
   const authorize=url.pathname===prefix+'/connect/authorize';
   const exchange=url.pathname===prefix+'/connect/token';
   const bearer=req.headers.get('authorization')?.match(/^Bearer ([\w-]{43})$/i)?.[1];
   if(authorize && req.headers.has('authorization')) return deny();
-  if(unified && authorize){
+  if(grok && authorize){
+    native=grokClients.find(c=>c.client===url.searchParams.get('client_id'));
+    if(!native||native.redirect!==url.searchParams.get('redirect_uri'))return deny();
+    agent=native.agent;
+  }else if(unified && authorize){
     const redirect=url.searchParams.get('redirect_uri'),client=localClient(redirect);
     if(client && client===url.searchParams.get('client_id')){
       native={client,redirect};
@@ -50,6 +55,7 @@ export async function sharedAgent(req,env,identity,link,consent){
       const json=(data,status)=>Response.json(data,{status,headers:{'Cache-Control':'no-store',Pragma:'no-cache'}});
       const invalid=()=>json({error:'invalid_grant'},400);
       const token=p.get('refresh_token'),client=p.get('client_id');
+      if(grok!==grokClients.some(c=>c.client===client))return invalid();
       if(req.headers.has('cookie')||req.headers.has('authorization')||
         req.headers.get('content-type')?.split(';')[0]!=='application/x-www-form-urlencoded'||
         new Set(p.keys()).size!==[...p.keys()].length||!client||!token||!/^[-\w]{43}$/.test(token)||
@@ -84,6 +90,7 @@ export async function sharedAgent(req,env,identity,link,consent){
   }else if(exchange) lookup=key('code',new URLSearchParams(body).get('code'));
   else if(bearer && durableStore && url.pathname===prefix+'/mcp'){
     durable=await durableStore.access(club,origin,bearer);
+    if(durable && grok!==grokChannel('two-'+durable.agent))durable=undefined;
     if(durable){
       agent=durable.agent;
       lookup=key('active',durable.user_id);
