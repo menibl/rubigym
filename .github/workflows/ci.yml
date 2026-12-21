@@ -145,6 +145,8 @@ jobs:
           node scripts/test-chat-original-runtime.mjs 55439 --isolated-postgres --strict-provider --production-client --individual
           node scripts/test-chat-original-runtime.mjs 55439 --isolated-postgres --strict-provider --production-client --production-chat
           node scripts/test-chat-original-runtime.mjs 55439 --isolated-postgres --strict-provider --production-client --production-chat --individual
+          node scripts/test-chat-original-runtime.mjs 55439 --isolated-postgres --strict-provider --production-client --production-chat --connect-one
+          node scripts/test-chat-original-runtime.mjs 55439 --isolated-postgres --strict-provider --production-client --production-chat --connect-one --individual
 
       - name: Build production bundle
         run: pnpm run build
