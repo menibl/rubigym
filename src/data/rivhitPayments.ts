@@ -280,6 +280,19 @@ const familySplitAction = async (action: string, batchId: string, extra: Record<
   return result;
 };
 
+function reloadCompletedBatch(batchId:string,userId:string){
+  try{
+    const marker='baly.agent.return.'+userId+'.'+batchId;
+    const target=sessionStorage.getItem(marker);
+    sessionStorage.removeItem(marker);
+    if(target==='one-dot'||target==='one-claude'){
+      window.location.replace('/?workspace=my_membership&returnAgent='+target);
+      return;
+    }
+  }catch{ /* preserve the original reload when storage is unavailable */ }
+  window.location.reload();
+}
+
 export const continueFamilySplitPayment = async (batchId: string, userId: string, returnedItemId?: string, options: { signal?: AbortSignal; onRetry?: (attempt: number) => void } = {}) => {
   if (returnedItemId) {
     try { await retryPaymentApproval(() => familySplitAction('verify', batchId, { itemId: returnedItemId }, options.signal), options); }
@@ -298,7 +311,7 @@ export const continueFamilySplitPayment = async (batchId: string, userId: string
   if (batch.completed) {
     clearPendingRivhitPayment();
     window.alert('בקשות התשלום הושלמו. הוראות קבע שהקמתן אושרה ברווחית מאפשרות גישה בהמתנה לחיוב הראשון; אישור הקמה אינו קבלה על תשלום. כשל חיוב מאומת ישהה רק את המסלול הרלוונטי.');
-    window.location.reload();
+    reloadCompletedBatch(batchId,userId);
     return;
   }
   const items: FamilySplitItem[] = batch.items;
@@ -315,7 +328,7 @@ export const continueFamilySplitPayment = async (batchId: string, userId: string
     return;
   }
   const checkout = await familySplitAction('create', batchId, { itemId: next.id, acknowledged: true });
-  if (checkout.completed) { clearPendingRivhitPayment(); clearRivhitReturnParams(); window.location.reload(); return; }
+  if (checkout.completed) { clearPendingRivhitPayment(); clearRivhitReturnParams(); reloadCompletedBatch(batchId,userId); return; }
   const pending: PendingRivhitPayment = { paymentReference: checkout.paymentReference, userId,
     membershipType: MembershipType.FAMILY_MEMBERSHIP, mode: 'PRIMARY', createdAt: new Date().toISOString(),
     familySplitBatchId: batchId, familySplitItemId: next.id };

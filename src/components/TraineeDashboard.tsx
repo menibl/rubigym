@@ -10,7 +10,7 @@ import {STAGING_CONVERSATION_ENABLED,ORIGINAL_CHAT_TEST_ENABLED,CONNECTED_CHAT_E
 import {ConnectedCheckoutReview} from '../prototype/ConnectedCheckoutReview';
 import {StagingChatForm,StagingMembershipSurface,stagingLogicEnabled} from '../prototype/StagingLogicChat';
 import {MembershipHelp} from '../prototype/MembershipHelp';
-import type {OriginalCheckoutQuote} from '../data/rivhitPayments';
+import type {OriginalCheckoutQuote,CreatePaymentRequest} from '../data/rivhitPayments';
 import {StagingFamilyAccount} from '../prototype/StagingFamilyAccount';
 import {StagingFamilyPlanSteps} from '../prototype/StagingFamilyPlanSteps';
 import {familyMemberEditDraft,detachFamilyMemberDemo} from '../prototype/familyAccountModel';
@@ -839,17 +839,27 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
       showFeedback(`בקשת הביטול נשמרה לתאריך ${result.effectiveDate}. נשלחה הודעת התאמת גבייה למנהל; הגבייה ברווחית טרם שונתה.`);
     }catch(error){showFeedback(error instanceof Error ? error.message:'בקשת הביטול לא נשמרה.','error');}finally{setCancellingMember(null);}
   };
-  const [agentReview,setAgentReview]=useState<{change:string;plan?:string;month?:string}>();
+  const [returnAgent,setReturnAgent]=useState(()=>{
+    const target=new URLSearchParams(window.location.search).get('returnAgent');
+    return target==='one-dot'||target==='one-claude'?target:'';
+  });
+  const [agentReview,setAgentReview]=useState<{change:string;plan?:string;month?:string;purchase?:CreatePaymentRequest;source?:string}>();
   useEffect(()=>{
     const key=new URLSearchParams(window.location.search).get('agentReview');
     if(!key || activeTab!=='membership')return;
     let cancelled=false;
     const remote=new URLSearchParams(window.location.search).get('remote');
-    const shared=remote==='actions-dot'||remote==='actions-claude';
+    const one=remote==='one-dot'||remote==='one-claude';
+    const shared=one||remote==='actions-dot'||remote==='actions-claude';
     fetch(shared?'/api/remote-consent?remote='+remote:'/api/connect-read',{method:'POST',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({action:'review',key,...(shared?{userId:activeUser.id}:{})})})
       .then(response=>response.ok?response.json():Promise.reject())
-      .then(summary=>{if(!cancelled)setAgentReview(summary);})
+      .then(({change,...selection})=>{
+        if(cancelled)return;
+        if(change==='PURCHASE'&&one&&connectedChat){
+          setAgentReview({change,source:remote,purchase:{...selection,userId:activeUser.id,userName:activeUser.name,email:activeUser.email,phone:activeUser.phone}});
+        }else setAgentReview({change,plan:selection.plan,month:selection.month});
+      })
       .catch(()=>{if(!cancelled)setAgentReview({change:'INVALID'});});
     return ()=>{cancelled=true;};
   },[activeUser.id,activeTab]);
@@ -2159,13 +2169,37 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
 
         {/* MEMBERSHIP MANAGEMENT & RIVHIT CHECKOUT */}
         {activeTab==='membership' && agentReview && <section dir="rtl" className="space-y-4 rounded-2xl border border-amber-400 bg-slate-950 p-5 text-white">
-          <h2 className="text-xl font-bold text-amber-300">סיכום הבקשה מ־Dot · {activeUser.name}</h2>
+          <h2 className="text-xl font-bold text-amber-300">סיכום הבקשה מ־BALY Connect · {activeUser.name}</h2>
+          {agentReview.purchase ? <>
+            <p>בדקו את הבחירות לפני אישור. החיוב והזנת פרטי הכרטיס מתבצעים בדף התשלום בלבד.</p>
+            {agentReview.purchase.discountCode && <p>קוד הנחה: {agentReview.purchase.discountCode}</p>}
+            <ConnectedCheckoutReview request={agentReview.purchase} busy={paymentStarting}
+              onContinue={async (selections,quote)=>{
+                const request=agentReview.purchase;
+                if(!request||!quote||request.userId!==activeUser.id||paymentStarting)return;
+                setPaymentStarting(true);
+                const marker='baly.agent.return.'+activeUser.id+'.'+quote.batchId;
+                try{
+                  try{sessionStorage.setItem(marker,agentReview.source||'');}catch{}
+                  await startRivhitPayment(selections?{...request,familyMemberPlans:selections}:request,quote);
+                }catch(error){
+                  try{sessionStorage.removeItem(marker);}catch{}
+                  throw error;
+                }finally{setPaymentStarting(false);}
+              }}/>
+          </> : <>
           <p>{agentLabel || 'הבקשה אינה זמינה. יש לפתוח קישור חדש בדפדפן שבו אושר החיבור.'}</p>
           <p>טרם בוצע שינוי או חיוב. אם נדרש תשלום, הסכום הסופי וההנחות יוצגו לפני האישור באתר.</p>
           {agentLabel && <button className="rounded-xl bg-amber-300 p-3 text-black" onClick={()=>continueAgentReview(true)}>המשך לפרטים ולאישור</button>}
+          </>}
           <button className="p-3 underline" onClick={()=>continueAgentReview(false)}>חזרה ללא שינוי</button>
         </section>}
         {activeTab === 'membership' && !agentReview && (
+          returnAgent ? <section className="rounded-xl bg-slate-950 p-4 text-white">
+            <p>אפשר לחזור לסוכן ולהמשיך בשיחה. מצב החיוב מופיע בדף המנוי.</p>
+            <a className="inline-block rounded-xl bg-amber-300 p-3 text-black" href={returnAgent==='one-claude'?'https://claude.ai/':'https://chatgpt.com/'} rel="noreferrer">חזרה ל־{returnAgent==='one-claude'?'Claude':'ChatGPT'}</a>
+            <button type="button" className="p-3" onClick={()=>setReturnAgent('')}>המשך במועדון</button>
+          </section> :
           <StagingMembershipSurface selected={Boolean(selectedMembershipPurchase)} choice={chatChoice} onChoice={choice=>{setFamilyEditing(false);setChatChoice(choice);}} onClose={()=>onHome ? onHome():setActiveTab('home')} family={familyUsers.length>1}
             priority={!STAGING_CONVERSATION_ENABLED && <PendingCheckoutRecovery key={`${activeUser.id}-${checkoutReturn}`} userId={activeUser.id} />}>
             <RecurringMembershipNotice user={activeUser} plans={membershipPlanConfigs} />
