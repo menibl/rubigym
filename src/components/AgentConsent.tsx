@@ -4,7 +4,7 @@ import React, {useState,useEffect,useRef} from 'react';
 export function AgentConsent({userId,name}:{userId:string;name:string}) {
   const request=new URLSearchParams(window.location.search).get('request');
   const remote=new URLSearchParams(window.location.search).get('remote');
-  const [state,setState]=useState<{agent?:string;active:boolean;pending?:boolean;booking?:boolean}>();
+  const [state,setState]=useState<{renewable?:boolean;agent?:string;active:boolean;pending?:boolean;booking?:boolean}>();
   const [busy,setBusy]=useState(true);
   const [error,setError]=useState('');
   const submitting=useRef(false);
@@ -17,7 +17,7 @@ export function AgentConsent({userId,name}:{userId:string;name:string}) {
     setBusy(true);
     try {
       const response=await fetch(remote?'/api/remote-consent?remote='+encodeURIComponent(remote):'/api/connect-read',{method:'POST',cache:'no-store',redirect:'error',
-        credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,userId,request,booking:state?.booking===true})});
+        credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,userId,request,renewable:state?.renewable===true,booking:state?.booking===true})});
       if(!response.ok){
         const reason=(await response.json().catch(()=>null))?.reason;
         if(reason==='restart')return setError('בקשת החיבור פגה או לא נמצאה. פתחו בקשה חדשה מהסוכן ואשרו בתוך חמש דקות.');
@@ -56,7 +56,7 @@ export function AgentConsent({userId,name}:{userId:string;name:string}) {
       <button type="button" className="p-3" disabled={busy} onClick={()=>send('status')}>בדיקת מצב בלבד</button></div> :
       !state ? <p>בודקים את הבקשה…</p> : <>
         {state.pending ? <>
-          <p>האם לאפשר ל־{state.agent==='muse'?'Muse של Meta':state.agent==='groklocal'?'Grok במחשב זה':state.agent==='grokbot'?'Grok Bot / Cursor':state.agent==='grok'?'Grok Web':state.agent==='local'?'סוכן מקומי במחשב זה':state.agent==='claude'?'Claude':'ChatGPT'} לקרוא את המנוי והתוקף, ההרשמות וההמתנות הקרובות, יתרות אימונים ולוח המועדון {remote?.startsWith('two-')?'עד 90 יום, גם לאחר יציאה מהאתר, בחידוש אוטומטי בסוכן תומך':'למשך 15 דקות'}?</p>
+          <p>האם לאפשר ל־{state.agent==='muse'?'Muse של Meta':state.agent==='groklocal'?'Grok במחשב זה':state.agent==='grokbot'?'Grok Bot / Cursor':state.agent==='grok'?'Grok Web':state.agent==='local'?'סוכן מקומי במחשב זה':state.agent==='claude'?'Claude':'ChatGPT'} לקרוא את המנוי והתוקף, ההרשמות וההמתנות הקרובות, יתרות אימונים ולוח המועדון {state.renewable||remote?.startsWith('two-')?'עד 90 יום, גם לאחר יציאה מהאתר, בחידוש אוטומטי בסוכן תומך':'למשך 15 דקות'}?</p>
           {state.agent==='local'&&<p>זהות היישום המקומי אינה מאומתת. אשרו רק אם הפעלתם אותו בעצמכם במחשב הזה. חיבור חדש מחליף את הסוכן המקומי הקודם.</p>}
           {state.booking && <p>הסוכן יוכל גם לרשום ולבטל אימונים קבוצתיים ו־Open Gym ללא אישור נוסף באתר. ייתכנו כניסה להמתנה, ניצול כרטיסייה או נקודה בביטול מאוחר.</p>}
           {(remote?.startsWith('one-')||remote?.startsWith('two-'))&&<p>הסוכן יוכל לקרוא את קטלוג המסלולים ולהכין טיוטות רכישה והקפאה. בחשבון ראש משפחה הוא יראה גם שמות בני משפחה משויכים, מסלולים ותוקף.</p>}

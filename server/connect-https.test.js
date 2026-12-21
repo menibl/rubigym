@@ -45,7 +45,8 @@ async function loopback(t, env) {
   });
 }
 
-for(const actions of [false,true]) test('HTTPS loopback: test phone login, consent, PKCE, MCP and logout actions='+actions,async t=>{
+for(const renewable of [false,true])
+for(const actions of [false,true]) test('HTTPS loopback: login, consent, PKCE, MCP actions='+actions+' renewable='+renewable,async t=>{
   const phone='0500000000',id='synthetic';
   const user={id,role:'TRAINEE',phone,name:'Fixture',membershipType:'OPEN_GYM',personalTrainingRemaining:3};
   const payload={users:[user],sessions:[],openGymSessions:[
@@ -83,6 +84,23 @@ for(const actions of [false,true]) test('HTTPS loopback: test phone login, conse
     SMS_TEST_MODE:'true',SMS_OTP_SIGNING_SECRET:randomBytes(32).toString('hex')};
   const call=await loopback(t,env);
   const origin=env.BALY_MCP_ORIGIN;
+  let saved;
+  store.changeRemoteBooking=(club,user,input,revision,grant)=>{
+    assert.equal(grant.durable.grant_id,saved.grant_id);
+    assert.equal(grant.live(),true);
+    return store.changeCalendarBooking(club,user,input,revision);
+  };
+  if(renewable)store.agents={
+    async issue(club,resource,client_id,previous,consent){
+      if(!consent && (!saved || saved.refresh_token!==previous || saved.client_id!==client_id))return null;
+      const pair={access_token:randomBytes(32).toString('base64url'),refresh_token:randomBytes(32).toString('base64url'),expires_in:900};
+      saved={...pair,client_id,agent:consent?.agent??saved.agent,user_id:id,grant_id:'fixture',access_until:new Date(Date.now()+900000)};
+      return pair;
+    },
+    status:async()=>saved,
+    access:async(c,r,key)=>saved?.access_token===key && saved.access_until>Date.now()?saved:null,
+    revoke:async()=>{saved=null;}
+  };
   let config;
   store.getConnectAccess=async()=>({generation:'fixture1',trainee:id,revision:1,booking:actions});
   const supervisor=createConnectSupervisor({origin,read:async()=>JSON.stringify(config)});
@@ -129,6 +147,11 @@ for(const actions of [false,true]) test('HTTPS loopback: test phone login, conse
   const login=await call('/api/auth/phone-login',{phone,otp:'1111'},{origin});
   assert.equal(login.status,200);
   const browser={origin,cookie:login.headers['set-cookie'][0].split(';')[0]};
+  if(renewable){
+    assert.equal((await call('/api/connect-read',{...consent,action:'status'},browser)).json().renewable,true);
+    assert.equal((await call('/api/connect-read',consent,browser)).status,404);
+    consent.renewable=true;
+  }
   if(actions){
     assert.equal((await call('/api/connect-read',consent,browser)).status,404);
     consent.booking=true;
@@ -170,6 +193,22 @@ for(const actions of [false,true]) test('HTTPS loopback: test phone login, conse
       assert.equal((await invoke(name,{slot})).status,status);
     }
     assert.deepEqual(writes,[[id,'open','BOOK',1],[id,'open','CANCEL',2]]);
+  }
+  if(renewable){
+    const renew=(extra={})=>call(tokenPath,new URLSearchParams({client_id:client.client_id,
+      grant_type:'refresh_token',refresh_token:token.refresh_token,...extra}));
+    saved.access_until=new Date(0);
+    assert.equal((await read()).status,401);
+    assert.equal((await renew({client_id:'other'})).status,400);
+    if(!actions)assert.equal((await renew({scope:'baly.read baly.book'})).status,400);
+    const nextPair=(await renew()).json();
+    assert.equal(nextPair.scope,actions?'baly.read baly.book':'baly.read');
+    assert.notEqual(nextPair.refresh_token,token.refresh_token);
+    Object.assign(token,nextPair);
+    assert.equal((await read()).status,200);
+    assert.equal((await call('/api/connect-read',{userId:id,action:'revoke'},browser)).status,200);
+    assert.equal((await read()).status,401);
+    assert.equal((await renew()).status,400);
   }
   assert.equal((await call('/api/auth/logout',{},browser)).status,200);
   assert.equal((await read()).status,401);
