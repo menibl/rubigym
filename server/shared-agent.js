@@ -1,4 +1,4 @@
-import {localClient,grokClients,grokChannel,grokAuto} from '../shared/agent-client.js';
+import {localClient,grokClients,grokChannel,grokAuto,museClient} from '../shared/agent-client.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {createReadConnection} from './connect-read.js';
 import {actionPilot} from './connect-actions.js';
@@ -42,7 +42,10 @@ export async function sharedAgent(req,env,identity,link,consent){
     agent=native.agent;
   }else if(unified && authorize){
     const redirect=url.searchParams.get('redirect_uri'),client=localClient(redirect);
-    if(client && client===url.searchParams.get('client_id')){
+    if(url.searchParams.get('client_id')===museClient.client){
+      native=museClient;
+      agent=museClient.agent;
+    }else if(client && client===url.searchParams.get('client_id')){
       native={client,redirect};
       agent='local';
     }

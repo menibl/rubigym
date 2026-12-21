@@ -841,7 +841,7 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
   };
   const [returnAgent,setReturnAgent]=useState(()=>{
     const target=new URLSearchParams(window.location.search).get('returnAgent');
-    return target==='one-dot'||target==='one-claude'||target==='two-dot'||target==='two-claude'||target==='two-grok'||target==='two-grokbot'||target==='two-groklocal'||target==='two-local'?target:'';
+    return target==='one-dot'||target==='one-claude'||target==='two-dot'||target==='two-claude'||target==='two-grok'||target==='two-grokbot'||target==='two-groklocal'||target==='two-muse'||target==='two-local'?target:'';
   });
   const [agentReview,setAgentReview]=useState<{change:string;plan?:string;month?:string;purchase?:CreatePaymentRequest;source?:string}>();
   useEffect(()=>{
@@ -849,7 +849,7 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
     if(!key || activeTab!=='membership')return;
     let cancelled=false;
     const remote=new URLSearchParams(window.location.search).get('remote');
-    const one=remote==='one-dot'||remote==='one-claude'||remote==='two-dot'||remote==='two-claude'||remote==='two-grok'||remote==='two-grokbot'||remote==='two-groklocal'||remote==='two-local';
+    const one=remote==='one-dot'||remote==='one-claude'||remote==='two-dot'||remote==='two-claude'||remote==='two-grok'||remote==='two-grokbot'||remote==='two-groklocal'||remote==='two-muse'||remote==='two-local';
     const shared=one||remote==='actions-dot'||remote==='actions-claude';
     fetch(shared?'/api/remote-consent?remote='+remote:'/api/connect-read',{method:'POST',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({action:'review',key,...(shared?{userId:activeUser.id}:{})})})
@@ -2197,7 +2197,7 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
         {activeTab === 'membership' && !agentReview && (
           returnAgent ? <section className="rounded-xl bg-slate-950 p-4 text-white">
             <p>אפשר לחזור לסוכן ולהמשיך בשיחה. מצב החיוב מופיע בדף המנוי.</p>
-            {returnAgent.startsWith('two-grok')?<a className="underline" href="https://grok.com/" rel="noreferrer">חזרה ל־Grok</a>:returnAgent==='two-local'?<p>חזרו לחלון הסוכן במחשב.</p>:<a className="inline-block rounded-xl bg-amber-300 p-3 text-black" href={returnAgent.endsWith('-claude')?'https://claude.ai/':'https://chatgpt.com/'} rel="noreferrer">חזרה ל־{returnAgent.endsWith('-claude')?'Claude':'ChatGPT'}</a>}
+            {returnAgent==='two-muse'?<p>חזרו לשיחה עם Muse.</p>:returnAgent.startsWith('two-grok')?<a className="underline" href="https://grok.com/" rel="noreferrer">חזרה ל־Grok</a>:returnAgent==='two-local'?<p>חזרו לחלון הסוכן במחשב.</p>:<a className="inline-block rounded-xl bg-amber-300 p-3 text-black" href={returnAgent.endsWith('-claude')?'https://claude.ai/':'https://chatgpt.com/'} rel="noreferrer">חזרה ל־{returnAgent.endsWith('-claude')?'Claude':'ChatGPT'}</a>}
             <button type="button" className="p-3" onClick={()=>setReturnAgent('')}>המשך במועדון</button>
           </section> :
           <StagingMembershipSurface selected={Boolean(selectedMembershipPurchase)} choice={chatChoice} onChoice={choice=>{setFamilyEditing(false);setChatChoice(choice);}} onClose={()=>onHome ? onHome():setActiveTab('home')} family={familyUsers.length>1}
