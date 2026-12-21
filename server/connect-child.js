@@ -1,5 +1,6 @@
 // Private IPC only. No listening socket, database client, billing or SMS jobs.
-import { connectRequest } from './connect-read.js';
+import { connectRequest, createReadConnection } from './connect-read.js';
+let cached;
 
 const waiting = new Map();
 let sequence = 0;
@@ -31,6 +32,22 @@ process.on('message', async message => {
     readProjection:(name,key)=>lookup('projection',key,name)
   };
   const request=new Request(url,{method,headers,body});
-  const response=await connectRequest(request,env,async()=>identity);
+  let handle=connectRequest;
+  if(message.renewable){
+    env.privateLookup=lookup;
+    env.durableStore={issue:(_club,_origin,_client,_previous,c)=>lookup('issue',c.session,c.booking)};
+    if(new URL(url).pathname==='/mcp'){
+      // A cached handler preserves rate limits, never authorization.
+      const token=request.headers.get('authorization')?.match(/^Bearer ([\w-]{43})$/i)?.[1];
+      const key='access:'+token;
+      const access=token && await lookup('access',key);
+      if(access){
+        env.durable={...access,grant_id:key,user_id:id,club_id:club};
+        if(cached?.key!==key)cached={key,handle:createReadConnection()};
+        handle=cached.handle;
+      }else handle=createReadConnection();
+    }
+  }
+  const response=await handle(request,env,async()=>identity);
   process.send({ticket,reason,status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
 });

@@ -1,3 +1,4 @@
+import {privateRenewal} from './private-renewal.js';
 import {actionPilot} from './connect-actions.js';
 import {fork} from 'node:child_process';
 import {readFile} from 'node:fs/promises';
@@ -9,7 +10,7 @@ const control=()=>readFile('/run/gymflow-controls/connect.json','utf8');
 const reasons=new Set(('duplicate client redirect resource response_type scope pkce_method challenge state state_size '+
   'grant_type missing_verifier verifier_format no_live_code binding expired code_mismatch pkce_mismatch '+
   'await_consent revoked pending no_pending invalid_or_expired_request cancelled approved_redirect issued '+
-  'session_or_account_changed content_type cookie_or_origin wrong_account no_session unavailable').split(' '));
+  'refresh_ok refresh_rejected session_or_account_changed content_type cookie_or_origin wrong_account no_session unavailable').split(' '));
 const stages=new Map([['/connect/authorize','authorize'],['/api/connect-read','consent'],['/connect/token','token']]);
 
 export function parseSwitch(raw) {
@@ -101,11 +102,24 @@ export function createConnectSupervisor({read=control,spawn=fork,interval=1000,t
     const worker={child,id,club,generation:cfg.generation,timer:setInterval(refresh,interval,store,club)};
     worker.timer.unref();
     active=worker;
+    const renewal=store?.agents && privateRenewal(store.agents,club,origin,cfg);
     if(cfg.booking) worker.pilot=actionPilot({store,club,id,origin,live:()=>active===worker});
     for (const event of ['error','exit','disconnect']) child.once(event,()=>stop(worker,true));
 
     // Only narrow, fixed operations for the configured club and trainee.
     async function lookup({operation,session,name,args}) {
+      if(renewal && operation==='renew')return renewal.renew(session,name);
+      if(renewal && session?.startsWith?.('access:')){
+        const grant=await renewal.access(session.slice(7));
+        if(!grant || active!==worker)return null;
+        if(operation==='access')return {booking:grant.booking,access_until:grant.access_until};
+        if(operation==='projection')return readTool(store,club,id,name,Date.now());
+        if(operation==='action' && grant.booking && worker.pilot){
+          await refresh(store,club);
+          if(active===worker)return worker.pilot.run(name,args,grant.grant_id,grant);
+        }
+        return null;
+      }
       if (operation==='account') {
         const account=await store.getAccount(club,id);
         return account?.user_id===id && account.role==='TRAINEE'?{user_id:id,role:'TRAINEE'}:null;
@@ -114,6 +128,9 @@ export function createConnectSupervisor({read=control,spawn=fork,interval=1000,t
       const row=await store.getSession(session);
       if (row?.club_id!==club || row.user_id!==id || worker!==active) return null;
       if (operation==='session') return {club_id:club,user_id:id};
+      if(renewal && operation==='issue')return renewal.approve(session,name);
+      if(renewal && operation==='status')return {booking:(await renewal.status())?.booking};
+      if(renewal && operation==='revoke'){await renewal.revoke();return true;}
       if (operation==='action' && worker.pilot) {
         await refresh(store,club);
         if (active!==worker) return null;
@@ -202,7 +219,8 @@ export function createConnectSupervisor({read=control,spawn=fork,interval=1000,t
         if (cfg.booking && headers['content-type']==='application/json') {
           const review=JSON.parse(body);
           if (review?.action==='review') {
-            const summary=active?.pilot?.review(review.key,who.session.tokenHash);
+            const grant=env.STATE_STORE.agents && await privateRenewal(env.STATE_STORE.agents,club,origin,cfg).status();
+            const summary=active?.pilot?.review(review.key,grant?.grant_id??who.session.tokenHash);
             return summary?Response.json(summary,{headers:{'Cache-Control':'private, no-store'}}):unavailable(404);
           }
         }
@@ -220,7 +238,7 @@ export function createConnectSupervisor({read=control,spawn=fork,interval=1000,t
           clearTimeout(timer);
           resolve(response);
         });
-        send(worker,{ticket,url:req.url,method:req.method,headers,body,identity,club,id:cfg.trainee,origin,actions:Boolean(worker.pilot)});
+        send(worker,{ticket,url:req.url,method:req.method,headers,body,identity,club,id:cfg.trainee,origin,actions:Boolean(worker.pilot),renewable:Boolean(env.STATE_STORE?.agents)});
       });
     } catch { return unavailable(); }
   }

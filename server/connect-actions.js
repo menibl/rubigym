@@ -36,7 +36,7 @@ export function actionPilot({store,club,id,origin,live,now=Date.now,one=false}) 
     return value?.session===session && value?.until>now()?value:null;
   };
   const review=(key,session)=>get(drafts,key,session)?.summary;
-  async function run(name,args,session) {
+  async function run(name,args,session,durable) {
     if(!args || typeof args!=='object'||Array.isArray(args)||!live()) return null;
     if(planner && ['read_purchase_options','prepare_purchase'].includes(name)){
       const data=(await store.getClubState(club))?.payload;
@@ -84,8 +84,11 @@ export function actionPilot({store,club,id,origin,live,now=Date.now,one=false}) 
     if(item.result) return item.result;
     if(item.revision!==state.revision||!live()) return unavailable;
     item.result=(async()=>{
-      const result=await store.changeCalendarBooking(club,id,{...item.input,operationId:'agent-'+args.slot,
-        action:cancel?'CANCEL':'BOOK',confirmCancellation:cancel},item.revision);
+      const input={...item.input,operationId:'agent-'+args.slot,
+        action:cancel?'CANCEL':'BOOK',confirmCancellation:cancel};
+      const result=durable
+        ? await store.changeRemoteBooking(club,id,input,item.revision,{durable,live,agent:'private-dot',link:session})
+        : await store.changeCalendarBooking(club,id,input,item.revision);
       return {status:result.rejected?'REJECTED':result.receipt?.status||'CHECK_BOOKINGS'};
     })().catch(()=>({status:'CHECK_BOOKINGS'}));
     return item.result;
