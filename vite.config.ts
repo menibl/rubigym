@@ -1,6 +1,7 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
+import {readFileSync} from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {defineConfig} from 'vite';
 import {productionChatBuildEnabled} from './src/prototype/buildFlags';
@@ -27,7 +28,13 @@ export default defineConfig(() => {
         billingSandbox: path.resolve(projectRoot, 'billing-sandbox.html'),
       } },
     } : undefined,
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), {
+      name:'baly-agent-skill',
+      generateBundle(){
+        this.emitFile({type:'asset',fileName:'connect/baly-wellness/SKILL.md',
+          source:readFileSync(path.resolve(projectRoot,'connect/skills/baly-wellness/SKILL.md'))});
+      }
+    }],
     resolve: {
       alias: {
         '@': projectRoot,

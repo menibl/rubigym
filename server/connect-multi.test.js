@@ -3,6 +3,39 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {stagingPilot} from '../connect/staging-pilot.js';
 import {remoteAgents} from './remote-agents.js';
+import {commitCalendarBooking} from './calendar-booking-store.js';
+
+test('remote booking cannot commit after a grant or a live flow is lost while waiting for a lock',async()=>{
+  for(const dbGranted of [true,false]){
+    const queries=[];
+    const client={release(){},async query(sql,params){
+      queries.push(sql);
+      if(sql.includes('FROM club_state'))return {rows:[{revision:3,payload:{}}]};
+      if(sql.includes('remote_agent_access')){
+        assert.deepEqual(params,['club','member','dot','grant']);
+        return {rowCount:Number(dbGranted)};
+      }
+    }};
+    const result=await commitCalendarBooking({connect:async()=>client},'club','member',{},()=>assert.fail(),3,
+      {agent:'dot',link:'grant',live:()=>!dbGranted});
+    assert.equal(result.rejected,true);
+    assert.equal(queries.at(-1),'ROLLBACK');
+  }
+});
+
+test('only the manager may enable booking; read grants cannot be upgraded implicitly',async()=>{
+  const origin='https://pilot.test';
+  const calls=[];
+  const env={BALY_REMOTE_PILOT_ORIGIN:origin,BALY_SHARED_READ_ENABLED:'true',CLUB_ID:'fixture',
+    STATE_STORE:{updateRemotePermission:(...args)=>{calls.push(args);return {link:'grant'};},remotePermissions:()=>[]}};
+  const request=(role,action)=>remoteAgents(new Request(origin+'/api/admin/remote-agents',{method:'POST',
+    headers:{origin,'content-type':'application/json'},body:JSON.stringify({action,agent:'dot',trainee:'member',booking:true})}),env,
+    async()=>({account:{role,user_id:'actor'},session:{club_id:'fixture',user_id:'actor'}}));
+  assert.equal((await request('TRAINEE','book')).status,404);
+  assert.equal((await request('MANAGER','enable')).status,200);
+  assert.equal((await request('MANAGER','book')).status,200);
+  assert.deepEqual(calls.map(args=>args.at(-1)),[false,true]);
+});
 
 test('parallel fixture grants, client redirects, account boundaries and selective revoke',async()=>{
   const origin='https://pilot.test';
@@ -21,7 +54,7 @@ test('parallel fixture grants, client redirects, account boundaries and selectiv
     remoteLink:async(_,key)=>enabled&&key===link?{agent:'claude',trainee:'two'}:null}};
   async function login(id,agent,mode,remote=false){
     if(!remote) access.set(id,agent,mode);
-    const target=remote==='shared'?'shared-'+agent:link;
+    const target=remote==='actions'?'actions-'+agent:remote==='shared'?'shared-'+agent:link;
     const prefix=remote?'/agents/'+target:'';
     const route=remote?(req,identity)=>remoteAgents(req,remoteEnv,identity):connection(id,agent);
     const call=(path,options,who=id)=>route(new Request(origin+(remote&&path==='/api/connect-read'?'/api/remote-consent?remote='+target:prefix+path),options),async()=>({session:session(who),account:account(who)}));
@@ -36,15 +69,23 @@ test('parallel fixture grants, client redirects, account boundaries and selectiv
     const approve=who=>call('/api/connect-read',{method:'POST',headers:{origin,'content-type':'application/json'},
       body:JSON.stringify({userId:who,request,action:'approve',booking:mode==='book'})},who);
     assert.equal((await approve('other')).status,404);
+    if(remote==='actions'){
+      const status=await call('/api/connect-read',{method:'POST',headers:{origin,'content-type':'application/json'},
+        body:JSON.stringify({userId:id,request,action:'status'})});
+      if(id==='two'){assert.equal(status.status,404);assert.equal((await status.json()).reason,'permission');return;}
+      assert.equal((await status.json()).booking,true);
+      assert.equal((await call('/api/connect-read',{method:'POST',headers:{origin,'content-type':'application/json'},
+        body:JSON.stringify({userId:id,request,action:'approve',booking:false})})).status,404);
+    }
     const callback=new URL((await (await approve(id)).json()).next);
     assert.equal(callback.origin+callback.pathname,common.redirect_uri);
     const token=await call('/connect/token',{method:'POST',body:new URLSearchParams({...common,code_verifier,
       grant_type:'authorization_code',code:callback.searchParams.get('code')})});
     const bearer=(await token.json()).access_token;
-    const rpc=(method,auth=bearer)=>call('/mcp',{method:'POST',headers:{authorization:'Bearer '+auth,'content-type':'application/json'},
-      body:JSON.stringify({jsonrpc:'2.0',id:1,method,params:{name:'read_my_membership',arguments:{}}})});
+    const rpc=(method,auth=bearer,name='read_my_membership',args={})=>call('/mcp',{method:'POST',headers:{authorization:'Bearer '+auth,'content-type':'application/json'},
+      body:JSON.stringify({jsonrpc:'2.0',id:1,method,params:{name,arguments:args}})});
     assert.equal((await (await rpc('tools/list')).json()).result.tools.length,mode==='book'?7:3);
-    return {rpc,bearer};
+    return {rpc,bearer,call};
   }
   const [a,b,c]=await Promise.all([login('one','dot','book'),login('one','claude','read'),login('two','claude','book')]);
   assert.equal((await b.rpc('tools/call',a.bearer)).status,401);
@@ -73,6 +114,42 @@ test('parallel fixture grants, client redirects, account boundaries and selectiv
   assert.equal((await third.rpc('tools/call')).status,200);
   blocked.delete('onedot');
   const originalPermissions=remoteEnv.STATE_STORE.remotePermissions;
+  remoteEnv.STATE_STORE.remotePermissions=async(club,id)=>(await originalPermissions(club,id)).map(r=>({...r,booking:id==='one'}));
+  await login('two','dot','book','actions');
+  const self=await remoteAgents(new Request(origin+'/api/my-agents'),remoteEnv,async()=>({session:session('two'),account:account('two')}));
+  assert.deepEqual(await self.json(),[{agent:'dot',booking:false},{agent:'claude',booking:false}]);
+  const date='2099-12-15';
+  const row={id:'open',date,timeSlot:'18:00-19:00',registeredUsers:[]};
+  let writes=0;
+  remoteEnv.STATE_STORE.getClubState=()=>({revision:1,payload:{users,openGymSessions:[row]}});
+  remoteEnv.STATE_STORE.changeRemoteBooking=async(club,id,input,revision,grant)=>{
+    assert.equal(id,'one');assert.equal(grant.live(),true);
+    assert.equal(grant.link,'one'+grant.agent);
+    writes++;
+    row.registeredUsers=input.action==='BOOK'?[id]:[];
+    return {receipt:{status:input.action==='BOOK'?'REGISTERED':'CANCELLED'}};
+  };
+  for(const agent of ['dot','claude']){
+    const client=await login('one',agent,'book','actions');
+    const run=async(name,args)=>JSON.parse((await (await client.rpc('tools/call',undefined,name,args)).json()).result.content[0].text);
+    const slot=async()=>({slot:(await run('list_training_slots',{date})).items[0].slot});
+    const selection=await slot();
+    const before=writes;
+    assert.equal((await run('book_training',selection)).status,'REGISTERED');
+    await run('book_training',selection);
+    assert.equal(writes,before+1);
+    assert.equal((await run('cancel_training',await slot())).status,'CANCELLED');
+    const draft=await run('prepare_membership_review',{change:'ADD_MEMBER'});
+    const key=new URL(draft.url).searchParams.get('agentReview');
+    const review=who=>client.call('/api/connect-read',{method:'POST',headers:{origin,'content-type':'application/json'},
+      body:JSON.stringify({userId:who,action:'review',key})},who);
+    assert.equal((await review('two')).status,404);
+    assert.equal((await (await review('one')).json()).change,'ADD_MEMBER');
+    blocked.add('one'+agent);
+    assert.equal((await client.rpc('tools/call')).status,404);
+    blocked.delete('one'+agent);
+  }
+  assert.equal(writes,4);
   remoteEnv.STATE_STORE.remotePermissions=async(club,id)=>(await originalPermissions(club,id)).map(r=>
     id==='one'&&r.agent==='dot'?{...r,link:'replacement'}:r);
   assert.equal((await first.rpc('tools/call')).status,404);

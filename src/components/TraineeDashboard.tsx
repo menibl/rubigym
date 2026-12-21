@@ -844,8 +844,10 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
     const key=new URLSearchParams(window.location.search).get('agentReview');
     if(!key || activeTab!=='membership')return;
     let cancelled=false;
-    fetch('/api/connect-read',{method:'POST',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({action:'review',key})})
+    const remote=new URLSearchParams(window.location.search).get('remote');
+    const shared=remote==='actions-dot'||remote==='actions-claude';
+    fetch(shared?'/api/remote-consent?remote='+remote:'/api/connect-read',{method:'POST',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({action:'review',key,...(shared?{userId:activeUser.id}:{})})})
       .then(response=>response.ok?response.json():Promise.reject())
       .then(summary=>{if(!cancelled)setAgentReview(summary);})
       .catch(()=>{if(!cancelled)setAgentReview({change:'INVALID'});});
@@ -860,6 +862,7 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
   function continueAgentReview(apply:boolean) {
     const url=new URL(window.location.href);
     url.searchParams.delete('agentReview');
+    url.searchParams.delete('remote');
     window.history.replaceState(window.history.state,'',url);
     setAgentReview(undefined);
     if(!apply || !agentLabel)return;

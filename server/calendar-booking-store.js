@@ -85,11 +85,20 @@ export async function protectAndJournalBookingWrite(client, clubId, previous, in
   return payload;
 }
 
-export async function commitCalendarBooking(pool, clubId, actorId, input, saveState, expectedRevision) {
+export async function commitCalendarBooking(pool, clubId, actorId, input, saveState, expectedRevision, remoteGrant) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const current = (await client.query('SELECT payload,revision FROM club_state WHERE club_id=$1 FOR UPDATE', [clubId])).rows[0];
+    if (remoteGrant) {
+      const allowed = await client.query(`SELECT 1 FROM remote_agent_access
+        WHERE club_id=$1 AND trainee=$2 AND agent=$3 AND link=$4 AND booking FOR SHARE`,
+        [clubId,actorId,remoteGrant.agent,remoteGrant.link]);
+      if (!allowed.rowCount || !remoteGrant.live()) {
+        await client.query('ROLLBACK');
+        return {rejected:true};
+      }
+    }
     if (!current) throw new Error('נתוני המועדון אינם זמינים.');
     if (expectedRevision!==undefined && Number(current.revision)!==Number(expectedRevision)) {
       await client.query('ROLLBACK');
