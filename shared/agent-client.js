@@ -1,0 +1,7 @@
+// Public native clients only. Never accept arbitrary origins or return paths.
+export function localClient(uri){
+  const match=typeof uri==='string' && /^http:\/\/(127\.0\.0\.1|localhost):(\d{4,5})\/(callback|oauth\/callback|oauth2callback)$/.exec(uri);
+  if(!match||match[0]!==uri||Number(match[2])<1024||Number(match[2])>65535)return null;
+  return 'baly-local-'+(match[1]==='localhost'?'host':'ip')+'-'+match[2]+'-'+match[3].replace('/','-');
+}
+

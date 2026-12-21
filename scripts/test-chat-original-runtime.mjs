@@ -184,7 +184,43 @@ try{
     const exchange=await call(prefix+'/connect/token',{method:'POST',body:new URLSearchParams({...common,
       code_verifier:verifier,grant_type:'authorization_code',code:callback.searchParams.get('code')})});
     assert.equal(exchange.status,200);
-    const bearer=(await exchange.json()).access_token;
+    const issued=await exchange.json();
+    let bearer=issued.access_token;
+    const refresh=(token,client=common.client_id)=>call(prefix+'/connect/token',{method:'POST',
+      body:new URLSearchParams({client_id:client,resource,grant_type:'refresh_token',refresh_token:token})});
+    let renewed;
+    if(unified){
+      assert.ok(issued.refresh_token);
+      const check=await createDatabaseStore(dbUrl,'false');
+      try{
+        const grant=await check.agents.access('isolated-chat',base,bearer);
+        assert.equal(grant.user_id,payer.id);
+        assert.ok(Math.abs(Date.parse(grant.expires)-Date.now()-90*86400000)<60000);
+        assert.equal((await refresh(issued.refresh_token,'baly-claude-pilot')).status,400);
+        renewed=await (await refresh(issued.refresh_token)).json();
+        assert.ok(renewed.refresh_token && renewed.refresh_token!==issued.refresh_token);
+        assert.ok(!await check.agents.access('isolated-chat',base,bearer));
+        bearer=renewed.access_token;
+        assert.deepEqual((await check.agents.access('isolated-chat',base,bearer)).expires,grant.expires);
+        const {sharedAgent:freshWorker}=await import('../server/shared-agent.js?empty-cache');
+        const freshRead=()=>freshWorker(new Request(resource,{method:'POST',
+          headers:{authorization:'Bearer '+bearer,'content-type':'application/json'},
+          body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'})}),
+          {...config,STATE_STORE:check},null,'unified',false);
+        const listing=await freshRead();
+        assert.equal(listing.status,200);
+        assert.equal((await listing.json()).result.tools.length,9);
+        const expired=new pg.Client({connectionString:dbUrl,ssl:false});
+        await expired.connect();
+        try{
+          await expired.query("UPDATE baly_agent_grants SET access_until=now()-interval '1 second' WHERE grant_id=$1",[grant.grant_id]);
+          assert.equal((await freshRead()).status,401);
+          renewed=await (await refresh(renewed.refresh_token)).json();
+          bearer=renewed.access_token;
+          assert.equal((await freshRead()).status,200);
+        }finally{await expired.end();}
+      }finally{await check.close();}
+    }
     const invoke=async(name,args={})=>{
       const response=await call(prefix+'/mcp',{method:'POST',headers:{authorization:'Bearer '+bearer,'content-type':'application/json'},
         body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}})});
@@ -203,6 +239,15 @@ try{
     assert.equal(reviewUrl.searchParams.get('remote'),channel);
     const response=await consent('review',{request:null,key:reviewUrl.searchParams.get('agentReview')});
     assert.equal(response.status,200,'retrieve draft');
+    if(unified){
+      if(individual){
+        assert.equal((await consent('revoke',{request:null})).status,200);
+      }else{
+        assert.equal((await refresh(issued.refresh_token)).status,400);
+      }
+      assert.equal((await refresh(renewed.refresh_token)).status,400);
+      assert.ok(!await store.agents.access('isolated-chat',base,bearer));
+    }
     const {change,...selection}=await response.json();
     assert.equal(change,'PURCHASE');
     for(const key of Object.keys(request))delete request[key];

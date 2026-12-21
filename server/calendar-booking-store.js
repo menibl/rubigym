@@ -91,7 +91,12 @@ export async function commitCalendarBooking(pool, clubId, actorId, input, saveSt
     await client.query('BEGIN');
     const current = (await client.query('SELECT payload,revision FROM club_state WHERE club_id=$1 FOR UPDATE', [clubId])).rows[0];
     if (remoteGrant) {
-      const allowed = remoteGrant.selfSession ? await client.query(`SELECT 1 FROM auth_sessions s
+      const allowed = remoteGrant.durable ? await client.query(`SELECT 1 FROM baly_agent_grants g
+        JOIN auth_accounts a USING(club_id,user_id)
+        WHERE g.club_id=$1 AND g.user_id=$2 AND g.grant_id=$3 AND g.access_digest=$4
+          AND g.access_until>clock_timestamp() AND g.expires>clock_timestamp() AND a.role='TRAINEE'
+          FOR SHARE OF g,a`,[clubId,actorId,remoteGrant.durable.grant_id,remoteGrant.durable.access_digest])
+        : remoteGrant.selfSession ? await client.query(`SELECT 1 FROM auth_sessions s
         JOIN auth_accounts a USING(club_id,user_id)
         WHERE s.club_id=$1 AND s.user_id=$2 AND s.token_hash=$3 AND s.expires_at>clock_timestamp()
           AND a.role='TRAINEE' FOR SHARE OF s`,[clubId,actorId,remoteGrant.selfSession])

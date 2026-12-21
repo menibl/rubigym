@@ -63,6 +63,13 @@ test('parallel fixture grants, client redirects, account boundaries and selectiv
     const code_verifier='v'.repeat(64);
     const common={client_id:claude?'baly-claude-pilot':'baly-chatgpt-pilot',resource:origin+prefix+'/mcp',
       redirect_uri:claude?'https://claude.ai/api/mcp/auth_callback':'https://chatgpt.com/connector_platform_oauth_redirect'};
+    if(agent==='local'){
+      common.redirect_uri='http://127.0.0.1:41951/callback';
+      const registration=await call('/connect/register',{method:'POST',headers:{'content-type':'application/json'},
+        body:JSON.stringify({redirect_uris:[common.redirect_uri],token_endpoint_auth_method:'none'})});
+      assert.equal(registration.status,201);
+      common.client_id=(await registration.json()).client_id;
+    }
     const params=new URLSearchParams({...common,response_type:'code',state:'fixture',scope:mode==='book'?'baly.read baly.book':'baly.read',
       code_challenge_method:'S256',code_challenge:createHash('sha256').update(code_verifier).digest('base64url')});
     const start=await call('/connect/authorize?'+params);
@@ -176,13 +183,17 @@ test('parallel fixture grants, client redirects, account boundaries and selectiv
   const register=redirect=>remoteAgents(new Request(metadata.registration_endpoint,{method:'POST',
     headers:{'content-type':'application/json'},body:JSON.stringify({redirect_uris:[redirect],token_endpoint_auth_method:'none'})}),remoteEnv);
   assert.equal((await register('https://example.invalid/callback')).status,400);
+  for(const uri of ['http://127.0.0.1.example.com:1234/callback','http://localhost:9000/callback?next=a','http://127.0.0.1:99999/callback']){
+    assert.equal((await register(uri)).status,400);
+  }
+  const local=await login('two','local','book','two');
   assert.equal((await (await register('https://claude.ai/api/mcp/auth_callback')).json()).client_id,'baly-claude-pilot');
   const [dot2,claude2,other2]=await Promise.all([login('two','dot','book','two'),login('two','claude','book','two'),login('one','dot','book','two')]);
   assert.equal((await dot2.rpc('tools/list',member.bearer)).status,401);
   assert.equal((await claude2.call('/api/connect-read',{method:'POST',headers:{origin,'content-type':'application/json'},
     body:JSON.stringify({action:'revoke',userId:'two'})})).status,200);
   assert.equal((await claude2.rpc('tools/call')).status,401);
-  for(const client of [dot2,other2,member])assert.equal((await client.rpc('tools/list')).status,200);
+  for(const client of [dot2,other2,member,local])assert.equal((await client.rpc('tools/list')).status,200);
   }
   const invoke=async(name,args)=>JSON.parse((await (await member.rpc('tools/call',undefined,name,args)).json()).result.content[0].text);
   remoteEnv.STATE_STORE.getClubState=()=>({revision:1,payload:{users,settings:{membershipPlans:[{id:'OPEN_GYM',category:'PRIMARY',active:true}]}}});

@@ -59,9 +59,9 @@ export async function readTool(store,club,id,name,now) {
 }
 
 // Single-process pilot. No database writes; logout, restart and revocation invalidate access.
-export function createReadConnection(clock=Date.now,agent='dot') {
-  const client=agent==='claude'?'baly-claude-pilot':'baly-chatgpt-pilot';
-  const redirect=agent==='claude'?'https://claude.ai/api/mcp/auth_callback':'https://chatgpt.com/connector_platform_oauth_redirect';
+export function createReadConnection(clock=Date.now,agent='dot',native) {
+  const client=native?.client??(agent==='claude'?'baly-claude-pilot':'baly-chatgpt-pilot');
+  const redirect=native?.redirect??(agent==='claude'?'https://claude.ai/api/mcp/auth_callback':'https://chatgpt.com/connector_platform_oauth_redirect');
   const pending=new Map();
   let grant, binding;
   return async function handle(req,env,identity) {
@@ -88,7 +88,7 @@ export function createReadConnection(clock=Date.now,agent='dot') {
         return json({issuer,authorization_endpoint:issuer+'/connect/authorize',token_endpoint:issuer+'/connect/token',
           ...(env.consentChannel?{registration_endpoint:issuer+'/connect/register'}:{}),
           authorization_response_iss_parameter_supported:true,scopes_supported:scopes,response_types_supported:['code'],
-          grant_types_supported:['authorization_code'],code_challenge_methods_supported:['S256'],token_endpoint_auth_methods_supported:['none']});
+          grant_types_supported:env.durableStore?['authorization_code','refresh_token']:['authorization_code'],code_challenge_methods_supported:['S256'],token_endpoint_auth_methods_supported:['none']});
       if (req.method==='GET' && path==='/connect/authorize') {
         const p=url.searchParams, challenge=p.get('code_challenge'), state=p.get('state');
         if (!unique(p)) return report('duplicate',invalid());
@@ -160,6 +160,11 @@ export function createReadConnection(clock=Date.now,agent='dot') {
           if (grant===authorized) grant=undefined;
           return report('session_or_account_changed',json({error:'invalid_grant'},400));
         }
+        if(env.durableStore){
+          grant=undefined;
+          const issued=await env.durableStore.issue(club,url.origin,client,null,{id,agent,redirect,session:authorized.session});
+          return issued?json(issued):json({error:'invalid_grant'},400);
+        }
         const token=nonce();
         grant={booking:authorized.booking,session:authorized.session,token:hash(token),until:clock()+900000,calls:0,reset:0};
         return report('issued',json({access_token:token,token_type:'Bearer',expires_in:900,scope:grant.booking?scopes.join(' '):scope},200,
@@ -168,6 +173,12 @@ export function createReadConnection(clock=Date.now,agent='dot') {
       if (path!=='/mcp') return denied();
       const challenge=()=>json({error:'invalid_token'},401,{
         'WWW-Authenticate':'Bearer resource_metadata="'+url.origin+protectedPath+prefix+'/mcp", scope="'+(env.consentChannel?scopes.join(' '):scope)+'"'});
+      if(env.durable && !grant){
+        const token=req.headers.get('authorization')?.slice(7);
+        if(!token)return challenge();
+        grant={session:env.durable.grant_id,token:hash(token),booking:true,calls:0,reset:0,
+          until:new Date(env.durable.access_until).getTime()};
+      }
       const current=grant;
       const rpc=type==='application/json'?await req.json().catch(()=>null):null;
       const discovery=rpc?.jsonrpc==='2.0' && ['initialize','ping','tools/list','notifications/initialized',
@@ -178,7 +189,7 @@ export function createReadConnection(clock=Date.now,agent='dot') {
         if (current.reset<=now) { current.calls=0; current.reset=now+60000; }
         if (++current.calls>60) return json({error:'rate_limit'},429);
         if (type!=='application/json') return invalid();
-        const session=await env.STATE_STORE.getSession(current.session);
+        const session=env.durable||await env.STATE_STORE.getSession(current.session);
         if (!live() || session?.club_id!==club || session.user_id!==id) return challenge();
         const account=await env.STATE_STORE.getAccount(club,id);
         if (!live() || account?.role!=='TRAINEE' || account.user_id!==id) return challenge();
