@@ -104,7 +104,9 @@ const readBody = request => new Promise((resolve, reject) => {
   request.on('error', reject);
 });
 
+import {agentDiagnostics} from './agent-diagnostics.js';
 const server = createServer(async (incoming, outgoing) => {
+  const agentTrace=agentDiagnostics(incoming.url,outgoing);
   try {
     if (incoming.url === '/healthz') {
       outgoing.writeHead(200, { 'Content-Type': 'application/json', ...securityHeaders });
@@ -122,7 +124,7 @@ const server = createServer(async (incoming, outgoing) => {
       body,
       duplex: body ? 'half' : undefined,
     });
-    const response = await worker.fetch(request, { ...applicationEnv, connectHandler:connect.handle, ASSETS: assets, STATE_STORE: databaseStore });
+    const response = await worker.fetch(request, { ...applicationEnv, agentTrace, connectHandler:connect.handle, ASSETS: assets, STATE_STORE: databaseStore });
     const headers = Object.fromEntries(response.headers.entries());
     Object.assign(headers, securityHeaders);
     outgoing.writeHead(response.status, headers);
@@ -130,7 +132,7 @@ const server = createServer(async (incoming, outgoing) => {
     else outgoing.end(Buffer.from(await response.arrayBuffer()));
   } catch (error) {
     const status = Number(error?.statusCode || 500);
-    console.error('Request failed', error instanceof Error ? error.message : error);
+    if(!agentTrace)console.error('Request failed', error instanceof Error ? error.message : error);
     if (!outgoing.headersSent) outgoing.writeHead(status, { 'Content-Type': 'application/json', ...securityHeaders });
     outgoing.end(JSON.stringify({ message: status === 413 ? 'Request too large' : 'Internal server error' }));
   }
