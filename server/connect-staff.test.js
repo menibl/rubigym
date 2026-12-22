@@ -7,10 +7,11 @@ import {grokClients,museClient} from '../shared/agent-client.js';
 const redirects={dot:'https://chatgpt.com/connector_platform_oauth_redirect',
   claude:'https://claude.ai/api/mcp/auth_callback',muse:museClient.redirect,
   other:'http://127.0.0.1:9191/callback',local:'http://localhost:8888/callback',grok:grokClients[0].redirect};
-const origin='https://stage.invalid',club='demo';
+for(const live of [false,true])
 for(const profile of ['manager','coach','calendar_viewer']){
-  test('staff access, rotation, isolation and revocation: '+profile,async()=>{
-    const role=profile.toUpperCase(),id='fixture',rows=new Map();
+  const origin=live?'https://balywellness.com':'https://stage.invalid',club=live?'baly-wellness':'demo';
+  test('staff access, rotation, isolation and revocation: '+profile+' '+club,async()=>{
+    const role=profile.toUpperCase(),id=live&&profile==='manager'?'user-robi':'fixture',rows=new Map();
     const token=()=>randomBytes(32).toString('base64url');
     const session={user_id:id,club_id:club,tokenHash:'fixture'};
     const account={user_id:id,role};
@@ -30,6 +31,7 @@ for(const profile of ['manager','coach','calendar_viewer']){
     const store={staffGrants:{[role]:db},getAccount:async()=>account,getSession:async()=>session,
       getClubState:async()=>({payload:{users:[{id,role}]}})};
     const env={CLUB_ID:club,BALY_TEAM_PREVIEW:'true',BALY_TEAM_ORIGIN:origin,['BALY_TEAM_'+role+'_ID']:id,STATE_STORE:store};
+    if(live)Object.assign(env,{BALY_TEAM_PREVIEW:'false',BALY_STAFF_READ_ENABLED:'true',BALY_SHARED_READ_ENABLED:'true',BALY_MANAGER_READ_PILOT:'true',BALY_REMOTE_PILOT_ORIGIN:origin});
     const call=(url,init)=>teamRead(new Request(url,init),env,async()=>({account,session}));
     const json=(value,headers={})=>({method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify(value)});
     let previous;
@@ -48,6 +50,15 @@ for(const profile of ['manager','coach','calendar_viewer']){
       const request=new URL(start.headers.get('location')).searchParams.get('request');
       const consent=(action,renewable=true)=>call(origin+'/api/team-consent?remote='+channel,json({action,userId:id,request,renewable},{origin}));
       assert.equal((await (await consent('status')).json()).renewable,true);
+      if(live){
+        const other={...account,user_id:'other'};
+        const alternate=()=>teamRead(new Request(origin+'/api/team-consent?remote='+channel,
+          json({action:'approve',userId:other.user_id,request,renewable:true},{origin})),env,
+          async()=>({account:other,session:{...session,user_id:other.user_id}}));
+        assert.equal((await alternate()).status,404);
+        other.role='TRAINEE';
+        assert.equal((await alternate()).status,404);
+      }
       assert.equal((await consent('approve',false)).status,404);
       const next=new URL((await (await consent('approve')).json()).next);
       assert.equal(next.origin+next.pathname,redirect_uri);

@@ -13,7 +13,7 @@ for (const agent of ['dot','claude','muse','grok','local','other'] as const) {
     assert.ok(value.includes('https://stage.invalid/agents/preview-'+role+'-'+agent+'/mcp'));
     assert.ok(value.includes('baly.'+role+'.read'));
     assert.doesNotMatch(value,/baly\.book|balywellness\.com/);
-    assert.equal(renderToStaticMarkup(<AgentHub staff={role}/>),'');
+    assert.equal(renderToStaticMarkup(<AgentHub staff={role}/>).match(/העתק פרומפט/g)?.length,1);
     window.location.hostname='stage.invalid';
     assert.equal(renderToStaticMarkup(<AgentHub staff={role}/>).match(/העתק פרומפט/g)?.length,1);
     window.location.hostname='balywellness.com';
