@@ -74,32 +74,40 @@ export function project(data,profile,id,name,args){
   return {date:args.date,zone:'Asia/Jerusalem',slots:slots.sort((a,b)=>a.time.localeCompare(b.time))};
 }
 
-// One explicit staging account per role. No persistence or reuse of member grants.
+// One explicit account per role. No persistence or reuse of member grants.
 const handlers=new Map();
 export function teamRead(request,env,identity){
   const url=new URL(request.url);
   const deny=()=>new Response(null,{status:404});
-  if(env.BALY_TEAM_PREVIEW!=='true'||url.origin!==env.BALY_TEAM_ORIGIN||url.protocol!=='https:'||
-    /(^|\.)balywellness\.com$/.test(url.hostname)||!env.CLUB_ID)return deny();
+  const production=url.origin==='https://balywellness.com';
+  if(!production && (env.BALY_TEAM_PREVIEW!=='true'||url.origin!==env.BALY_TEAM_ORIGIN||url.protocol!=='https:'||
+    /(^|\.)balywellness\.com$/.test(url.hostname)||!env.CLUB_ID))return deny();
   const consent=url.pathname==='/api/team-consent';
   const channel=consent?url.searchParams.get('remote'):url.pathname.split('/agents/')[1]?.split('/')[0];
   const profile=/^preview-(manager|coach|calendar_viewer|trainee)$/.exec(channel)?.[1];
   if(!profile)return deny();
-  const role=profile.toUpperCase(),id=env['BALY_TEAM_'+role+'_ID'];
+  if(production && (profile!=='manager'||env.BALY_MANAGER_READ_PILOT!=='true'||
+    env.BALY_REMOTE_PILOT_ORIGIN!==url.origin||env.BALY_SHARED_READ_ENABLED!=='true'))return deny();
+  const club=env.CLUB_ID||'baly-wellness';
+  if(production && club!=='baly-wellness')return deny();
+  // Pin to the original club manager from ensureInitialManager. Never infer
+  // access from a name, shared phone number or a client-supplied identifier.
+  const role=profile.toUpperCase(),id=production?'user-robi':env['BALY_TEAM_'+role+'_ID'];
   const prefix='/agents/'+channel;
   if(!id||(!consent&&![prefix+'/mcp',prefix+'/connect/token',prefix+'/connect/authorize',
     '/.well-known/oauth-protected-resource'+prefix+'/mcp','/.well-known/oauth-authorization-server'+prefix].includes(url.pathname)))return deny();
   if(consent)url.pathname='/api/connect-read';
   const scope='baly.'+profile+'.read';
-  if(!handlers.has(profile))handlers.set(profile,createReadConnection(Date.now,'dot',{client:'baly-'+channel}));
+  const key=(production?'live:':'test:')+profile;
+  if(!handlers.has(key))handlers.set(key,createReadConnection(Date.now,'dot',{client:'baly-'+channel}));
   const catalog=profiles[profile].map(name=>({name,description:descriptions[name],inputSchema:schema(name),
     annotations:{readOnlyHint:true},securitySchemes:[{type:'oauth2',scopes:[scope]}]}));
   const team={role,scope,catalog,async run(name,args){
-    const state=await env.STATE_STORE.getClubState(env.CLUB_ID);
+    const state=await env.STATE_STORE.getClubState(club);
     return project(state.payload,profile,id,name,args);
   }};
-  return handlers.get(profile)(consent?new Request(url,request):request,{
-    team,remotePrefix:prefix,STATE_STORE:env.STATE_STORE,CLUB_ID:env.CLUB_ID,
+  return handlers.get(key)(consent?new Request(url,request):request,{
+    team,remotePrefix:prefix,STATE_STORE:env.STATE_STORE,CLUB_ID:club,
     BALY_MCP_MODE:'private-read',BALY_MCP_ORIGIN:url.origin,BALY_CONNECT_TRAINEE_ID:id
   },identity);
 }
