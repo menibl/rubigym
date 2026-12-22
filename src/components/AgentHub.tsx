@@ -45,7 +45,8 @@ function CopyPrompt({agent,staff}: {agent: Agent;staff?:Staff}) {
   async function copy() {
     setStatus('copying');
     try {
-      await navigator.clipboard.writeText(staff?staffPrompt(staff,agent,window.location.origin):connectionPrompt(agent));
+      const origin=window.location.hostname==='home.balywellness.com'?'https://balywellness.com':window.location.origin;
+      await navigator.clipboard.writeText(staff?staffPrompt(staff,agent,origin):connectionPrompt(agent));
       setStatus('done');
     } catch {
       setStatus('error');
@@ -112,7 +113,6 @@ export function ConnectStart() {
 }
 
 export function AgentHub({staff}:{staff?:Staff}={}) {
-  if(staff&&/(^|\.)balywellness\.com$/.test(window.location.hostname))return null;
   return <details dir="rtl" className="mb-4 rounded-2xl border border-amber-400/40 bg-slate-950 p-4 text-white">
     <summary className="cursor-pointer font-bold text-amber-300">חיבור לסוכן AI · BALY Connect{staff?' · '+(staff==='manager'?'מנהל':'מאמן')+' · קריאה בלבד':''}</summary>
     <ConnectionPicker staff={staff}/>
