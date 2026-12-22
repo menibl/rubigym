@@ -1,13 +1,23 @@
 import React from 'react';
 import assert from 'node:assert/strict';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {AgentHub, ConnectStart, connectionPrompt} from '../src/components/AgentHub';
+import {AgentHub, ConnectStart, connectionPrompt, staffPrompt} from '../src/components/AgentHub';
 
 for (const agent of ['dot','claude','muse','grok','local','other'] as const) {
   Object.defineProperty(globalThis,'window',{configurable:true,value:{
     location:{hostname:'balywellness.com',search:'?agent='+agent}
   }});
   const prompt = connectionPrompt(agent);
+  for(const role of ['manager','coach','calendar_viewer'] as const){
+    const value=staffPrompt(role,agent,'https://stage.invalid');
+    assert.ok(value.includes('https://stage.invalid/agents/preview-'+role+'-'+agent+'/mcp'));
+    assert.ok(value.includes('baly.'+role+'.read'));
+    assert.doesNotMatch(value,/baly\.book|balywellness\.com/);
+    assert.equal(renderToStaticMarkup(<AgentHub staff={role}/>).match(/העתק פרומפט/g)?.length,1);
+    window.location.hostname='stage.invalid';
+    assert.equal(renderToStaticMarkup(<AgentHub staff={role}/>).match(/העתק פרומפט/g)?.length,1);
+    window.location.hostname='balywellness.com';
+  }
   assert.ok(prompt.includes('https://balywellness.com/agents/'+(agent==='grok'?'grok':'unified')+'/mcp'));
   assert.match(prompt,/PKCE S256/);
   assert.match(prompt,/baly.read baly.book/);

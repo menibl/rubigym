@@ -61,7 +61,7 @@ export async function readTool(store,club,id,name,now) {
 // Single-process pilot. No database writes; logout, restart and revocation invalidate access.
 export function createReadConnection(clock=Date.now,agent='dot',native) {
   const client=native?.client??(agent==='claude'?'baly-claude-pilot':'baly-chatgpt-pilot');
-  const redirect=native?.redirect??(agent==='claude'?'https://claude.ai/api/mcp/auth_callback':'https://chatgpt.com/connector_platform_oauth_redirect');
+  const defaultRedirect=native?.redirect??(agent==='claude'?'https://claude.ai/api/mcp/auth_callback':'https://chatgpt.com/connector_platform_oauth_redirect');
   const pending=new Map();
   let grant, binding;
   return async function handle(req,env,identity) {
@@ -75,7 +75,8 @@ export function createReadConnection(clock=Date.now,agent='dot',native) {
           !issuer || env.BALY_MCP_ORIGIN!==url.origin || url.protocol!=='https:') return denied();
       const resource=issuer+'/mcp';
       const grok=prefix==='/agents/grok';
-      const optionalResource=grok || (prefix==='/agents/unified' && agent==='muse');
+      const optionalResource=grok || (prefix==='/agents/unified' && agent==='muse') || (env.team?.renewable && ['grok','muse'].includes(agent));
+      const redirect=env.team?.renewable?(env.team.callback||grant?.redirect||defaultRedirect):defaultRedirect;
       const role=env.team?.role??'TRAINEE', scope=env.team?.scope??'baly.read';
       const pilot=typeof env.agentAction==='function';
       const scopes=pilot?[scope,bookingScope]:[scope];
@@ -89,7 +90,7 @@ export function createReadConnection(clock=Date.now,agent='dot',native) {
         return json({resource,authorization_servers:[issuer],scopes_supported:scopes,bearer_methods_supported:['header']});
       if (req.method==='GET' && path===issuerPath)
         return json({issuer,authorization_endpoint:issuer+'/connect/authorize',token_endpoint:issuer+'/connect/token',
-          ...(env.consentChannel?{registration_endpoint:issuer+'/connect/register'}:{}),
+          ...(env.consentChannel||env.team?.renewable?{registration_endpoint:issuer+'/connect/register'}:{}),
           authorization_response_iss_parameter_supported:true,scopes_supported:scopes,response_types_supported:['code'],
           grant_types_supported:env.durableStore?['authorization_code','refresh_token']:['authorization_code'],code_challenge_methods_supported:['S256'],token_endpoint_auth_methods_supported:['none']});
       if (req.method==='GET' && path==='/connect/authorize') {
@@ -107,7 +108,7 @@ export function createReadConnection(clock=Date.now,agent='dot',native) {
         if (state.length>1024) return report('state_size',invalid());
         if (pending.size>=100) return json({error:'temporarily_unavailable'},429);
         const key=nonce();
-        pending.set(key,{challenge,state,booking,until:now+300000});
+        pending.set(key,{challenge,state,booking,redirect,until:now+300000});
         return report('await_consent',move(url.origin+'/?connect=agent&request='+key+(prefix?'&remote='+(env.consentChannel||prefix.split('/').pop()):'')));
       }
       if (req.method!=='POST') return json({},405,{Allow:'POST'});
@@ -125,7 +126,7 @@ export function createReadConnection(clock=Date.now,agent='dot',native) {
           if(body.action==='revoke' && !await env.privateLookup('revoke',who.session.tokenHash))return denied();
           if(body.action==='status'){
             const saved=await env.privateLookup('status',who.session.tokenHash);
-            return report(item?'pending':'no_pending',json({renewable:true,pending:!!item,
+            return report(item?'pending':'no_pending',json({renewable:true,pending:!!item,...(env.team?{agent}:{}),
               active:typeof saved?.booking==='boolean',booking:item?!!item.booking:!!saved?.booking}));
           }
         }
@@ -135,13 +136,13 @@ export function createReadConnection(clock=Date.now,agent='dot',native) {
         if (item?.booking && body.action==='approve' && body.booking!==true) return denied();
         if (!item || item.until<=clock() || !['approve','cancel'].includes(body.action)) return report('invalid_or_expired_request',invalid());
         pending.delete(body.request);
-        const next=new URL(redirect);
+        const next=new URL(item.redirect);
         next.searchParams.set('state',item.state);
         next.searchParams.set('iss',issuer);
         if (body.action==='cancel') next.searchParams.set('error','access_denied');
         else {
           const code=nonce();
-          grant={booking:item.booking,session:who.session.tokenHash,challenge:item.challenge,code:hash(code),until:clock()+60000};
+          grant={booking:item.booking,redirect:item.redirect,session:who.session.tokenHash,challenge:item.challenge,code:hash(code),until:clock()+60000};
           next.searchParams.set('code',code);
         }
         return report(body.action==='cancel'?'cancelled':'approved_redirect',json({next:next.href}));

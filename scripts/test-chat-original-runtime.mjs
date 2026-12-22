@@ -136,6 +136,26 @@ globalThis.fetch=async(input,init={})=>{
 try{
   const bundle=await build({stdin:{contents:`export {requestPhoneCode,verifyRegistrationPhone,registerServerUser,registerFamilyMember,getClubState,loginWithPassword} from './src/data/clubServer.ts'; export {requestOriginalCheckoutQuote,refreshOriginalCheckoutQuote,originalQuoteMatchesSelections,startRivhitPayment,continueFamilySplitPayment,getPendingRivhitPayment,clearPendingRivhitPayment} from './src/data/rivhitPayments.ts'; export {chatUiEnabled,chatUiAvailable} from './src/prototype/integration.ts'; export {connectionRecovery} from './src/data/connectionRecovery.ts';`,resolveDir:root},bundle:true,write:false,format:'esm',platform:'browser',
     define:{'__CONVERSATION_PROTOTYPE__':'false','__CHAT_ORIGINAL_TEST__':String(!productionClient),'__PRODUCTION_CHAT__':String(productionChat),'import.meta.env':JSON.stringify({VITE_APP_MODE:'server',VITE_API_URL:origin,VITE_PAYMENT_API_URL:origin})}});
+  if(!strict){
+    for(const role of ['MANAGER','COACH','CALENDAR_VIEWER']){
+      const club='staff-fixture',id='fixture-'+role,session='session-'+role;
+      const entry={clubId:club,userId:id,role,username:id,passwordHash:'not-a-valid-hash'};
+      await store.upsertAccount(entry);
+      await store.createSession(session,club,id,new Date(Date.now()+60000));
+      const db=store.staffGrants[role],resource='fixture-'+role,clientId='sample',agent='dot';
+      const original=await db.issue(club,resource,clientId,null,{id,session,agent,redirect:'https://example.invalid'});
+      assert.equal(original.scope,'baly.'+role.toLowerCase()+'.read');
+      const row=await db.access(club,resource,original.access_token);
+      assert.equal(row.club_id,club);
+      assert.ok(Math.abs(row.expires.getTime()-Date.now()-90*86400000)<60000);
+      assert.ok(!await store.agents.access(club,resource,original.access_token));
+      assert.ok(!await db.issue(club,resource+'-other',clientId,original.refresh_token));
+      const rotated=await db.issue(club,resource,clientId,original.refresh_token);
+      assert.deepEqual((await db.access(club,resource,rotated.access_token)).expires,row.expires);
+      assert.ok(!await db.issue(club,resource,clientId,original.refresh_token));
+      assert.ok(!await db.access(club,resource,rotated.access_token));
+    }
+  }
   const client=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
   assert.equal(client.chatUiEnabled(),!productionClient || productionChat);
   window.location.href=origin+'/?ui=legacy';window.location.search='?ui=legacy';assert.equal(client.chatUiEnabled(),productionChat);
