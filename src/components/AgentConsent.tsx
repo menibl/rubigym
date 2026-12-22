@@ -16,7 +16,7 @@ export function AgentConsent({userId,name}:{userId:string;name:string}) {
     setError('');
     setBusy(true);
     try {
-      const response=await fetch(remote?'/api/remote-consent?remote='+encodeURIComponent(remote):'/api/connect-read',{method:'POST',cache:'no-store',redirect:'error',
+      const response=await fetch(remote?.startsWith('preview-')?'/api/team-consent?remote='+encodeURIComponent(remote):remote?'/api/remote-consent?remote='+encodeURIComponent(remote):'/api/connect-read',{method:'POST',cache:'no-store',redirect:'error',
         credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,userId,request,renewable:state?.renewable===true,booking:state?.booking===true})});
       if(!response.ok){
         const reason=(await response.json().catch(()=>null))?.reason;
@@ -56,7 +56,7 @@ export function AgentConsent({userId,name}:{userId:string;name:string}) {
       <button type="button" className="p-3" disabled={busy} onClick={()=>send('status')}>בדיקת מצב בלבד</button></div> :
       !state ? <p>בודקים את הבקשה…</p> : <>
         {state.pending ? <>
-          <p>האם לאפשר ל־{state.agent==='muse'?'Muse של Meta':state.agent==='groklocal'?'Grok במחשב זה':state.agent==='grokbot'?'Grok Bot / Cursor':state.agent==='grok'?'Grok Web':state.agent==='local'?'סוכן מקומי במחשב זה':state.agent==='claude'?'Claude':'ChatGPT'} לקרוא את המנוי והתוקף, ההרשמות וההמתנות הקרובות, יתרות אימונים ולוח המועדון {state.renewable||remote?.startsWith('two-')?'עד 90 יום, גם לאחר יציאה מהאתר, בחידוש אוטומטי בסוכן תומך':'למשך 15 דקות'}?</p>
+          {remote?.startsWith('preview-')?<p>האם לאפשר ל־ChatGPT קריאה בלבד למשך 15 דקות? {remote==='preview-trainee'?'תוכניות האימון המאושרות שלך':remote==='preview-manager'?'לוח, רשימות נרשמים וממתינים, מנויים ומשפחות':'לוח ורשימות נרשמים וממתינים'}</p>:<p>האם לאפשר ל־{state.agent==='muse'?'Muse של Meta':state.agent==='groklocal'?'Grok במחשב זה':state.agent==='grokbot'?'Grok Bot / Cursor':state.agent==='grok'?'Grok Web':state.agent==='local'?'סוכן מקומי במחשב זה':state.agent==='claude'?'Claude':'ChatGPT'} לקרוא את המנוי והתוקף, ההרשמות וההמתנות הקרובות, יתרות אימונים ולוח המועדון {state.renewable||remote?.startsWith('two-')?'עד 90 יום, גם לאחר יציאה מהאתר, בחידוש אוטומטי בסוכן תומך':'למשך 15 דקות'}?</p>}
           {state.agent==='local'&&<p>זהות היישום המקומי אינה מאומתת. אשרו רק אם הפעלתם אותו בעצמכם במחשב הזה. חיבור חדש מחליף את הסוכן המקומי הקודם.</p>}
           {state.booking && <p>הסוכן יוכל גם לרשום ולבטל אימונים קבוצתיים ו־Open Gym ללא אישור נוסף באתר. ייתכנו כניסה להמתנה, ניצול כרטיסייה או נקודה בביטול מאוחר.</p>}
           {(remote?.startsWith('one-')||remote?.startsWith('two-'))&&<p>הסוכן יוכל לקרוא את קטלוג המסלולים ולהכין טיוטות רכישה והקפאה. בחשבון ראש משפחה הוא יראה גם שמות בני משפחה משויכים, מסלולים ותוקף.</p>}

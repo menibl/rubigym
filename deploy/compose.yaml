@@ -20,6 +20,7 @@ services:
     environment:
       # Separate read-only pilot. Access still requires a per-member link and consent.
       BALY_REMOTE_PILOT_ORIGIN: https://balywellness.com
+      BALY_MANAGER_READ_PILOT: ${BALY_MANAGER_READ_PILOT:-true}
       BALY_SHARED_READ_ENABLED: ${BALY_SHARED_READ_ENABLED:-true}
       BALY_CONNECT_ONE: ${BALY_CONNECT_ONE:-true}
       BALY_CONNECT_TWO: ${BALY_CONNECT_TWO:-true}
