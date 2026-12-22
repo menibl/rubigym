@@ -8,10 +8,11 @@ const redirects={dot:'https://chatgpt.com/connector_platform_oauth_redirect',
   claude:'https://claude.ai/api/mcp/auth_callback',muse:museClient.redirect,
   other:'http://127.0.0.1:9191/callback',local:'http://localhost:8888/callback',grok:grokClients[0].redirect};
 for(const live of [false,true])
-for(const profile of ['manager','coach','calendar_viewer']){
+for(const profile of ['manager','coach','calendar_viewer','manager-edit']){
+  const edit=profile==='manager-edit';
   const origin=live?'https://balywellness.com':'https://stage.invalid',club=live?'baly-wellness':'demo';
   test('staff access, rotation, isolation and revocation: '+profile+' '+club,async()=>{
-    const role=profile.toUpperCase(),id=live&&profile==='manager'?'user-robi':'fixture',rows=new Map();
+    const role=edit?'MANAGER':profile.toUpperCase(),id=live&&profile==='manager'?'user-robi':'fixture',rows=new Map();
     const token=()=>randomBytes(32).toString('base64url');
     const session={user_id:id,club_id:club,tokenHash:'fixture'};
     const account={user_id:id,role};
@@ -28,8 +29,14 @@ for(const profile of ['manager','coach','calendar_viewer']){
       revoke:async(c,key)=>rows.delete(key),
       access:async(c,key,value)=>rows.get(key)?.access_token===value&&account.role===role?rows.get(key):null
     };
+    const state={revision:1,payload:{users:[{id,role,name:'Test'}]}};
     const store={staffGrants:{[role]:db},getAccount:async()=>account,getSession:async()=>session,
-      getClubState:async()=>({payload:{users:[{id,role}]}})};
+      getClubState:async()=>state,putClubState:async(c,data,rev)=>{
+        assert.equal(state.revision,rev);
+        state.payload=data;
+        state.revision++;
+        return {conflict:false};
+      }};
     const env={CLUB_ID:club,BALY_TEAM_PREVIEW:'true',BALY_TEAM_ORIGIN:origin,['BALY_TEAM_'+role+'_ID']:id,STATE_STORE:store};
     if(live)Object.assign(env,{BALY_TEAM_PREVIEW:'false',BALY_STAFF_READ_ENABLED:'true',BALY_SHARED_READ_ENABLED:'true',BALY_MANAGER_READ_PILOT:'true',BALY_REMOTE_PILOT_ORIGIN:origin});
     const call=(url,init)=>teamRead(new Request(url,init),env,async()=>({account,session}));
@@ -38,17 +45,23 @@ for(const profile of ['manager','coach','calendar_viewer']){
     for(const [agent,redirect_uri] of Object.entries(redirects)){
       const channel='preview-'+profile+'-'+agent,base=origin+'/agents/'+channel;
       const register=uri=>call(base+'/connect/register',json({redirect_uris:[uri]}));
+      if(edit){
+        env.BALY_TEAM_MANAGER_EDIT='false';
+        assert.equal((await register(redirect_uri)).status,404);
+        env.BALY_TEAM_MANAGER_EDIT='true';
+        if(live){assert.equal((await register(redirect_uri)).status,404);continue;}
+      }
       assert.equal((await register('https://not-allowed.invalid/')).status,400);
       const {client_id,scope}=await (await register(redirect_uri)).json();
       assert.equal(client_id,'baly-'+channel);
-      assert.equal(scope,'baly.'+profile+'.read');
+      assert.equal(scope,edit?'baly.manager.edit':'baly.'+profile+'.read');
       const verifier=token();
       const client={client_id,redirect_uri,resource:base+'/mcp'};
       const start=await call(base+'/connect/authorize?'+new URLSearchParams({...client,scope,state:'test',
         response_type:'code',code_challenge_method:'S256',code_challenge:createHash('sha256').update(verifier).digest('base64url')}));
       assert.equal(start.status,303);
       const request=new URL(start.headers.get('location')).searchParams.get('request');
-      const consent=(action,renewable=true)=>call(origin+'/api/team-consent?remote='+channel,json({action,userId:id,request,renewable},{origin}));
+      const consent=(action,renewable=true)=>call(origin+'/api/team-consent?remote='+channel,json({action,userId:id,request,renewable,managerEdit:edit},{origin}));
       assert.equal((await (await consent('status')).json()).renewable,true);
       if(live){
         const other={...account,user_id:'other'};
@@ -76,8 +89,28 @@ for(const profile of ['manager','coach','calendar_viewer']){
       const renewed=await (await renew(issued.refresh_token)).json();
       assert.equal((await rpc(issued.access_token)).status,401);
       const list=(await (await rpc(renewed.access_token)).json()).result.tools;
-      assert.equal(list.length,profile==='manager'?4:2);
-      assert.ok(list.every(t=>t.annotations.readOnlyHint));
+      assert.equal(list.length,edit?9:profile==='manager'?4:2);
+      assert.equal(list.filter(t=>!t.annotations.readOnlyHint).length,edit?5:0);
+      const propose=async(args)=> (await (await rpc(renewed.access_token,'tools/call',{name:'prepare_announcement',arguments:args})).json());
+      const message={title:'test',content:'fixture'};
+      assert.ok((await propose({...message,smsRequested:true})).error);
+      const proposal=await propose(message);
+      if(!edit)assert.ok(proposal.error);
+      else{
+        const review=new URL(JSON.parse(proposal.result.content[0].text).reviewUrl).searchParams.get('review');
+        const check=(action,confirm)=>call(origin+'/api/team-consent?remote='+channel,json({action,userId:id,review,confirm},{origin}));
+        const before=state.revision;
+        assert.equal((await check('applyEdit')).status,403);
+        const {confirm}=await (await check('inspectEdit')).json();
+        assert.equal(state.revision,before);
+        account.role='COACH';
+        assert.equal((await check('applyEdit',confirm)).status,403);
+        account.role=role;
+        const results=await Promise.all([check('applyEdit',confirm),check('applyEdit',confirm)]);
+        assert.deepEqual(results.map(r=>r.status).sort(),[200,403]);
+        assert.equal(state.revision,before+1);
+        assert.equal(state.payload.announcements[0].smsRequested,false);
+      }
       const read=()=>rpc(renewed.access_token,'tools/call',{name:'read_day',arguments:{date:'2027-01-04'}});
       assert.ok((await (await read()).json()).result);
       account.role='TRAINEE';

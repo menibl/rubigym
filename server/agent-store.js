@@ -23,6 +23,7 @@ export function agentStore(pool,role='TRAINEE'){
   const select=`SELECT g.*,a.role FROM baly_agent_grants g JOIN auth_accounts a USING(club_id,user_id)
     WHERE g.club_id=$1 AND g.origin=$2 AND g.expires>clock_timestamp() AND a.role='${role}'`;
   async function issue(club,origin,client,previous,consent){
+    const grantedScope=role==='MANAGER'&&client.startsWith('baly-preview-manager-edit-')?'baly.manager.edit':scope;
     const access_token=fresh(),refresh_token=fresh();
     const db=await pool.connect();
     try{
@@ -56,7 +57,7 @@ export function agentStore(pool,role='TRAINEE'){
       }
       await db.query('COMMIT');
       const ttl=result?.rows[0]?.ttl;
-      return ttl>0?{access_token,refresh_token,token_type:'Bearer',expires_in:ttl,scope}:null;
+      return ttl>0?{access_token,refresh_token,token_type:'Bearer',expires_in:ttl,scope:grantedScope}:null;
     }catch(error){await db.query('ROLLBACK');throw error;}
     finally{db.release();}
   }
