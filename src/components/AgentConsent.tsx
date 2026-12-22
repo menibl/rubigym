@@ -1,10 +1,44 @@
 import {localClient,grokClients,museClient} from '../../shared/agent-client.js';
 import React, {useState,useEffect,useRef} from 'react';
 
+function ManagerReview({userId,remote,review}:{userId:string;remote:string;review:string}){
+  const [data,setData]=useState<{label:string;summary:string;details:Record<string,unknown>;confirm:string}>();
+  const [message,setMessage]=useState('בודקים את הבקשה…');
+  const busy=useRef(false);
+  async function send(confirm?:string){
+    if(confirm&&busy.current)return;
+    if(confirm){busy.current=true;setData(undefined);setMessage('שומרים…');}
+    try{
+      const response=await fetch('/api/team-consent?remote='+encodeURIComponent(remote),{
+        method:'POST',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({userId,review,confirm,action:confirm?'applyEdit':'inspectEdit'})});
+      if(!response.ok)throw Error();
+      const result=await response.json();
+      if(confirm){
+        if(!result.saved)throw Error();
+        setMessage('השינוי נשמר במערכת. '+(result.status||''));
+      }else if(!busy.current&&result.confirm)setData(result);
+    }catch{setMessage('לא ניתן לאמת את השמירה. בדקו את הנתונים לפני הכנת בקשה חדשה.');}
+  }
+  useEffect(()=>{void send();},[]);
+  const labels:Record<string,string>={member:'מתאמן',date:'תאריך',time:'שעה',kind:'סוג',action:'פעולה',newTime:'שעה חדשה',capacity:'תפוסה',title:'כותרת',content:'הודעה',exercises:'תרגילים',meals:'ארוחות',calories:'קלוריות',protein:'חלבון',carbs:'פחמימות',fat:'שומן'};
+  return <section dir="rtl" className="space-y-3 rounded-xl border border-amber-400 p-4 text-white bg-slate-950">
+    <h2>אישור מנהל · סביבת בדיקה</h2>
+    {!data?<p role="status">{message}</p>:<>
+      <strong>{data.label}</strong><p>{data.summary}</p>
+      {Object.entries(data.details).map(([k,v])=><p className="whitespace-pre-wrap break-words" key={k}>{labels[k]||k}: <bdi>{Array.isArray(v)?v.join(' · '):k==='action'&&v==='CANCEL'?'ביטול הרשמה':k==='action'&&v==='BOOK'?'הרשמה':String(v)}</bdi></p>)}
+      <button className="bg-amber-300 text-black rounded-xl p-3" onClick={()=>send(data.confirm)}>אישור וביצוע השינוי</button>
+    </>}
+    <a href="/" className="block underline">חזרה ללא פעולה נוספת</a>
+  </section>;
+}
+
 export function AgentConsent({userId,name}:{userId:string;name:string}) {
   const request=new URLSearchParams(window.location.search).get('request');
   const remote=new URLSearchParams(window.location.search).get('remote');
-  const staffAgent=/^preview-(manager|coach|calendar_viewer)-(dot|claude|muse|grok|local|other)$/.exec(remote||'')?.[2];
+  const editing=remote?.startsWith('preview-manager-edit-');
+  const review=new URLSearchParams(window.location.search).get('review');
+  const staffAgent=/^preview-(manager-edit|manager|coach|calendar_viewer)-(dot|claude|muse|grok|local|other)$/.exec(remote||'')?.[2];
   const [state,setState]=useState<{renewable?:boolean;agent?:string;active:boolean;pending?:boolean;booking?:boolean}>();
   const [busy,setBusy]=useState(true);
   const [error,setError]=useState('');
@@ -18,7 +52,7 @@ export function AgentConsent({userId,name}:{userId:string;name:string}) {
     setBusy(true);
     try {
       const response=await fetch(remote?.startsWith('preview-')?'/api/team-consent?remote='+encodeURIComponent(remote):remote?'/api/remote-consent?remote='+encodeURIComponent(remote):'/api/connect-read',{method:'POST',cache:'no-store',redirect:'error',
-        credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,userId,request,renewable:state?.renewable===true,booking:state?.booking===true})});
+        credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,userId,request,managerEdit:editing,renewable:state?.renewable===true,booking:state?.booking===true})});
       if(!response.ok){
         const reason=(await response.json().catch(()=>null))?.reason;
         if(reason==='restart')return setError('בקשת החיבור פגה או לא נמצאה. פתחו בקשה חדשה מהסוכן ואשרו בתוך חמש דקות.');
@@ -56,22 +90,23 @@ export function AgentConsent({userId,name}:{userId:string;name:string}) {
       if(!submitting.current) setBusy(false);
     }
   }
-  useEffect(()=>{void send('status');},[]);
+  useEffect(()=>{if(!editing||!review)void send('status');},[]);
+  if(editing&&review&&remote)return <ManagerReview userId={userId} review={review} remote={remote}/>;
   return <section dir="rtl" className="rounded-2xl border border-amber-400 p-4 space-y-3">
     <h2 className="font-bold">BALY Connect · {name}</h2>
     {error ? <div role="alert">{error} <a href="/" className="underline">חזרה לדף הבית</a>
       <button type="button" className="p-3" disabled={busy} onClick={()=>send('status')}>בדיקת מצב בלבד</button></div> :
       !state ? <p>בודקים את הבקשה…</p> : <>
         {state.pending ? <>
-          {remote?.startsWith('preview-')?<p>האם לאפשר ל־{staffAgent==='dot'||!staffAgent?'ChatGPT':staffAgent} קריאה בלבד {state.renewable?'עד 90 יום, גם אחרי יציאה מהאתר, עם חידוש אוטומטי בסוכן תומך':'למשך 15 דקות'}? {remote==='preview-trainee'?'תוכניות האימון המאושרות שלך':remote.startsWith('preview-manager')?'לוח, רשימות נרשמים וממתינים, מנויים ומשפחות':'לוח ורשימות נרשמים וממתינים'}</p>:<p>האם לאפשר ל־{state.agent==='muse'?'Muse של Meta':state.agent==='groklocal'?'Grok במחשב זה':state.agent==='grokbot'?'Grok Bot / Cursor':state.agent==='grok'?'Grok Web':state.agent==='local'?'סוכן מקומי במחשב זה':state.agent==='claude'?'Claude':'ChatGPT'} לקרוא את המנוי והתוקף, ההרשמות וההמתנות הקרובות, יתרות אימונים ולוח המועדון {state.renewable||remote?.startsWith('two-')?'עד 90 יום, גם לאחר יציאה מהאתר, בחידוש אוטומטי בסוכן תומך':'למשך 15 דקות'}?</p>}
+          {remote?.startsWith('preview-')?<p>האם לאפשר ל־{staffAgent==='dot'||!staffAgent?'ChatGPT':staffAgent} {editing?'קריאה והכנת עריכות באישור נפרד באתר: הרשמות וביטולים, לוח, תוכניות אימון ותזונה והודעות מועדון. ללא כספים או מחיקות':'קריאה בלבד'} {state.renewable?'עד 90 יום, גם אחרי יציאה מהאתר, עם חידוש אוטומטי בסוכן תומך':'למשך 15 דקות'}? {remote==='preview-trainee'?'תוכניות האימון המאושרות שלך':remote.startsWith('preview-manager')?'לוח, רשימות נרשמים וממתינים, מנויים ומשפחות':'לוח ורשימות נרשמים וממתינים'}</p>:<p>האם לאפשר ל־{state.agent==='muse'?'Muse של Meta':state.agent==='groklocal'?'Grok במחשב זה':state.agent==='grokbot'?'Grok Bot / Cursor':state.agent==='grok'?'Grok Web':state.agent==='local'?'סוכן מקומי במחשב זה':state.agent==='claude'?'Claude':'ChatGPT'} לקרוא את המנוי והתוקף, ההרשמות וההמתנות הקרובות, יתרות אימונים ולוח המועדון {state.renewable||remote?.startsWith('two-')?'עד 90 יום, גם לאחר יציאה מהאתר, בחידוש אוטומטי בסוכן תומך':'למשך 15 דקות'}?</p>}
           {(state.agent==='local'||state.agent==='other')&&<p>זהות היישום המקומי אינה מאומתת. אשרו רק אם הפעלתם אותו בעצמכם במחשב הזה. חיבור חדש מחליף את הסוכן המקומי הקודם.</p>}
           {state.booking && <p>הסוכן יוכל גם לרשום ולבטל אימונים קבוצתיים ו־Open Gym ללא אישור נוסף באתר. ייתכנו כניסה להמתנה, ניצול כרטיסייה או נקודה בביטול מאוחר.</p>}
           {(remote?.startsWith('one-')||remote?.startsWith('two-'))&&<p>הסוכן יוכל לקרוא את קטלוג המסלולים ולהכין טיוטות רכישה והקפאה. בחשבון ראש משפחה הוא יראה גם שמות בני משפחה משויכים, מסלולים ותוקף.</p>}
           <p>אין הרשאה לשינוי מנוי או לתשלום ללא אישור באתר.</p>
           <p>אשרו רק אם התחלתם את החיבור בעצמכם. אישור יחליף חיבור קודם. לניתוק חזרו אל <a className="underline" href={remote?'/?connect=agent&remote='+encodeURIComponent(remote):'/?connect=agent'}>ניהול החיבור</a>.</p>
-          <button disabled={busy} className="rounded-xl bg-amber-300 text-black p-3" onClick={()=>send('approve')}>{state.booking?'אישור קריאה, הרשמה וביטול אימונים':'אישור קריאה בלבד'}</button>
+          <button disabled={busy} className="rounded-xl bg-amber-300 text-black p-3" onClick={()=>send('approve')}>{editing?'אישור חיבור מנהל לעריכה':state.booking?'אישור קריאה, הרשמה וביטול אימונים':'אישור קריאה בלבד'}</button>
           <button disabled={busy} className="p-3" onClick={()=>send('cancel')}>ביטול</button>
-        </> : <p>{state.active?(state.booking?'חיבור פעיל עם הרשמה וביטול אימונים.':'קיים חיבור לקריאה בלבד.'):'אין חיבור פעיל.'} {request?'הבקשה אינה בתוקף.':''}</p>}
+        </> : <p>{state.active?(editing?'חיבור מנהל לעריכה פעיל.':state.booking?'חיבור פעיל עם הרשמה וביטול אימונים.':'קיים חיבור לקריאה בלבד.'):'אין חיבור פעיל.'} {request?'הבקשה אינה בתוקף.':''}</p>}
         {state.active && <button disabled={busy} className="border rounded-xl p-3" onClick={()=>send('revoke')}>ניתוק מיידי</button>}
       </>}
   </section>;
