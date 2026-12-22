@@ -2695,7 +2695,7 @@ const handleApi = async (request, env, url) => {
     if (['/api/admin/remote-agents','/api/remote-consent','/api/my-agents'].includes(url.pathname)) return remoteAgents(request,env,getIdentity);
     if (url.pathname === '/api/admin/connect-access') return env.connectHandler?.(request,env,getIdentity) ?? new Response(null,{status:404});
     if (url.pathname==='/api/team-consent') return teamRead(request,env,()=>getIdentity({
-      allowViewer:url.searchParams.get('remote')==='preview-calendar_viewer'
+      allowViewer:/^preview-calendar_viewer(?:-(dot|claude|grok|muse|local|other))?$/.test(url.searchParams.get('remote'))
     }));
     if (url.pathname === '/api/connect-read') return env.connectHandler?.(request,env,getIdentity) ?? new Response(null,{status:404});
     if (url.pathname.startsWith('/api/connect-pilot/')) {

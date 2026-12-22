@@ -823,10 +823,11 @@ export default function App() {
     );
   }
 
-  if (activeUser.role === UserRole.CALENDAR_VIEWER && new URLSearchParams(window.location.search).get('remote')==='preview-calendar_viewer')
+  const teamConsent=new URLSearchParams(window.location.search).get('remote')?.split('-').slice(0,2).join('-')==='preview-'+activeUser.role.toLowerCase();
+  if (activeUser.role === UserRole.CALENDAR_VIEWER && teamConsent)
     return <AgentConsent key={activeUser.id} userId={activeUser.id} name={activeUser.name}/>;
-  if (activeUser.role === UserRole.CALENDAR_VIEWER) return <CalendarViewer user={activeUser} users={users}
-    sessions={sessions} openGymSessions={openGymSessions} onLogout={handleLogout} />;
+  if (activeUser.role === UserRole.CALENDAR_VIEWER) return <><AgentHub staff="calendar_viewer"/><CalendarViewer user={activeUser} users={users}
+    sessions={sessions} openGymSessions={openGymSessions} onLogout={handleLogout} /></>;
 
   if (traineeSessionWorkoutId && activeUser.role === UserRole.TRAINEE) {
     const session = sessions.find(item => item.id === traineeSessionWorkoutId);
@@ -1006,7 +1007,9 @@ export default function App() {
         <div className="dashboard-stage transition-all duration-300">
           {activeUser.role===UserRole.TRAINEE && !workspaceView && !new URLSearchParams(window.location.search).has('connect') &&
             <AgentHub key={activeUser.id} />}
-          {(activeUser.role===UserRole.TRAINEE || new URLSearchParams(window.location.search).get('remote')==='preview-'+activeUser.role.toLowerCase()) && new URLSearchParams(window.location.search).get('connect')==='agent' &&
+          {(activeUser.role===UserRole.MANAGER||activeUser.role===UserRole.COACH)&&!teamConsent&&
+            <AgentHub staff={activeUser.role===UserRole.MANAGER?'manager':'coach'}/>}
+          {(activeUser.role===UserRole.TRAINEE || teamConsent) && new URLSearchParams(window.location.search).get('connect')==='agent' &&
             <AgentConsent key={activeUser.id} userId={activeUser.id} name={activeUser.name} />}
           {activeUser.role===UserRole.TRAINEE && window.location?.origin==='https://balywellness.com' &&
             new URLSearchParams(window.location.search).get('connect')==='pilot' &&
