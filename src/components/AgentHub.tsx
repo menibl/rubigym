@@ -27,12 +27,25 @@ export function connectionPrompt(agent: Agent) {
   ].join('\n');
 }
 
-function CopyPrompt({agent}: {agent: Agent}) {
+type Staff='manager'|'coach'|'calendar_viewer';
+const channel=(staff:Staff,agent:Agent)=>'preview-'+staff+'-'+agent;
+export function staffPrompt(staff:Staff,agent:Agent,origin:string){
+  const route=channel(staff,agent);
+  return [
+    'צור חיבור צוות נפרד ל־BALY ב־'+labels[agent]+'. אל תשנה חיבורי מתאמנים. קריאה בלבד.',
+    'Streamable HTTP MCP: '+origin+'/agents/'+route+'/mcp',
+    'OAuth authorization code, PKCE S256, DCR or public client baly-'+route+', auth method none. Scope: baly.'+staff+'.read',
+    agent==='other'||agent==='local'?'Only supported loopback callbacks are allowed. Never impersonate a different agent.':'Use only your own registered callback.',
+    'Rotate refresh tokens securely for up to 90 days. Never expose secrets in chat.',
+    'פתח את מסך האישור של BALY. אין לבקש סיסמאות או קודים בצ׳אט. לאחר האישור בדוק tools/list בלבד. אם אין תמיכה הסבר מה חסר.'
+  ].join('\n');
+}
+function CopyPrompt({agent,staff}: {agent: Agent;staff?:Staff}) {
   const [status, setStatus] = useState<'idle'|'copying'|'done'|'error'>('idle');
   async function copy() {
     setStatus('copying');
     try {
-      await navigator.clipboard.writeText(connectionPrompt(agent));
+      await navigator.clipboard.writeText(staff?staffPrompt(staff,agent,window.location.origin):connectionPrompt(agent));
       setStatus('done');
     } catch {
       setStatus('error');
@@ -48,7 +61,7 @@ function CopyPrompt({agent}: {agent: Agent}) {
   </>;
 }
 
-function ConnectionPicker() {
+function ConnectionPicker({staff}:{staff?:Staff}) {
   const [agent, choose] = useState<Agent>(() => {
     const initial = new URLSearchParams(window.location.search).get('agent');
     return agents.find(id => id===initial) ?? 'dot';
@@ -65,9 +78,12 @@ function ConnectionPicker() {
       <li>העתק את הפרומפט.</li>
       <li>הדבק אותו בשיחה עם הסוכן שבחרת.</li>
     </ol>
-    {preview && <p className="text-sm text-amber-200">תצוגה מקדימה · הפרומפט מפנה לאתר הפעיל.</p>}
-    <CopyPrompt key={agent} agent={agent}/>
-    {!preview && <details key={agent+'-manage'} className="text-sm">
+    {preview && <p className="text-sm text-amber-200">{staff?'הדגמה בלבד · אין שרת צוות ב־Pages.':'תצוגה מקדימה · הפרומפט מפנה לאתר הפעיל.'}</p>}
+    <CopyPrompt key={agent} agent={agent} staff={staff}/>
+    {staff&&!preview&&<details><summary>ניהול וניתוק חיבורים</summary>
+      <a href={'/?connect=agent&remote='+channel(staff,agent)}>בדיקה וניתוק · {labels[agent]}</a>
+    </details>}
+    {!staff&&!preview && <details key={agent+'-manage'} className="text-sm">
       <summary className="cursor-pointer text-slate-300">ניהול וניתוק חיבורים</summary>
       <div className="mt-2 grid gap-3 underline">
         {agent!=='other' && <a href={'?connect=agent&remote=two-'+agent}>בדיקה וניתוק · {labels[agent]}</a>}
@@ -95,9 +111,10 @@ export function ConnectStart() {
   </main>;
 }
 
-export function AgentHub() {
+export function AgentHub({staff}:{staff?:Staff}={}) {
+  if(staff&&/(^|\.)balywellness\.com$/.test(window.location.hostname))return null;
   return <details dir="rtl" className="mb-4 rounded-2xl border border-amber-400/40 bg-slate-950 p-4 text-white">
-    <summary className="cursor-pointer font-bold text-amber-300">חיבור לסוכן AI · BALY Connect</summary>
-    <ConnectionPicker/>
+    <summary className="cursor-pointer font-bold text-amber-300">חיבור לסוכן AI · BALY Connect{staff?' · '+(staff==='manager'?'מנהל':'מאמן')+' · קריאה בלבד':''}</summary>
+    <ConnectionPicker staff={staff}/>
   </details>;
 }

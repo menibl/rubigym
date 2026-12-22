@@ -4,6 +4,7 @@ import React, {useState,useEffect,useRef} from 'react';
 export function AgentConsent({userId,name}:{userId:string;name:string}) {
   const request=new URLSearchParams(window.location.search).get('request');
   const remote=new URLSearchParams(window.location.search).get('remote');
+  const staffAgent=/^preview-(manager|coach|calendar_viewer)-(dot|claude|muse|grok|local|other)$/.exec(remote||'')?.[2];
   const [state,setState]=useState<{renewable?:boolean;agent?:string;active:boolean;pending?:boolean;booking?:boolean}>();
   const [busy,setBusy]=useState(true);
   const [error,setError]=useState('');
@@ -27,7 +28,13 @@ export function AgentConsent({userId,name}:{userId:string;name:string}) {
       const data=await response.json();
       if(data.next) {
         const next=new URL(data.next);
-        if(state?.agent==='muse'){
+        if(staffAgent){
+          if(state?.agent!==staffAgent||next.username||next.password||next.hash)throw Error();
+          const callback=next.origin+next.pathname;
+          const valid=(staffAgent==='local'||staffAgent==='other')?localClient(callback):staffAgent==='grok'?grokClients.some(c=>c.redirect===callback):
+            callback===(staffAgent==='muse'?museClient.redirect:staffAgent==='claude'?'https://claude.ai/api/mcp/auth_callback':'https://chatgpt.com/connector_platform_oauth_redirect');
+          if(!valid)throw Error();
+        }else if(state?.agent==='muse'){
           if(remote!=='two-muse'||next.origin+next.pathname!==museClient.redirect||next.username||next.password||next.hash)throw Error();
         }else if(state && grokClients.some(c=>c.agent===state.agent)){
           const expected=grokClients.find(c=>c.agent===state.agent)?.redirect;
@@ -56,8 +63,8 @@ export function AgentConsent({userId,name}:{userId:string;name:string}) {
       <button type="button" className="p-3" disabled={busy} onClick={()=>send('status')}>בדיקת מצב בלבד</button></div> :
       !state ? <p>בודקים את הבקשה…</p> : <>
         {state.pending ? <>
-          {remote?.startsWith('preview-')?<p>האם לאפשר ל־ChatGPT קריאה בלבד למשך 15 דקות? {remote==='preview-trainee'?'תוכניות האימון המאושרות שלך':remote==='preview-manager'?'לוח, רשימות נרשמים וממתינים, מנויים ומשפחות':'לוח ורשימות נרשמים וממתינים'}</p>:<p>האם לאפשר ל־{state.agent==='muse'?'Muse של Meta':state.agent==='groklocal'?'Grok במחשב זה':state.agent==='grokbot'?'Grok Bot / Cursor':state.agent==='grok'?'Grok Web':state.agent==='local'?'סוכן מקומי במחשב זה':state.agent==='claude'?'Claude':'ChatGPT'} לקרוא את המנוי והתוקף, ההרשמות וההמתנות הקרובות, יתרות אימונים ולוח המועדון {state.renewable||remote?.startsWith('two-')?'עד 90 יום, גם לאחר יציאה מהאתר, בחידוש אוטומטי בסוכן תומך':'למשך 15 דקות'}?</p>}
-          {state.agent==='local'&&<p>זהות היישום המקומי אינה מאומתת. אשרו רק אם הפעלתם אותו בעצמכם במחשב הזה. חיבור חדש מחליף את הסוכן המקומי הקודם.</p>}
+          {remote?.startsWith('preview-')?<p>האם לאפשר ל־{staffAgent==='dot'||!staffAgent?'ChatGPT':staffAgent} קריאה בלבד {state.renewable?'עד 90 יום, גם אחרי יציאה מהאתר, עם חידוש אוטומטי בסוכן תומך':'למשך 15 דקות'}? {remote==='preview-trainee'?'תוכניות האימון המאושרות שלך':remote.startsWith('preview-manager')?'לוח, רשימות נרשמים וממתינים, מנויים ומשפחות':'לוח ורשימות נרשמים וממתינים'}</p>:<p>האם לאפשר ל־{state.agent==='muse'?'Muse של Meta':state.agent==='groklocal'?'Grok במחשב זה':state.agent==='grokbot'?'Grok Bot / Cursor':state.agent==='grok'?'Grok Web':state.agent==='local'?'סוכן מקומי במחשב זה':state.agent==='claude'?'Claude':'ChatGPT'} לקרוא את המנוי והתוקף, ההרשמות וההמתנות הקרובות, יתרות אימונים ולוח המועדון {state.renewable||remote?.startsWith('two-')?'עד 90 יום, גם לאחר יציאה מהאתר, בחידוש אוטומטי בסוכן תומך':'למשך 15 דקות'}?</p>}
+          {(state.agent==='local'||state.agent==='other')&&<p>זהות היישום המקומי אינה מאומתת. אשרו רק אם הפעלתם אותו בעצמכם במחשב הזה. חיבור חדש מחליף את הסוכן המקומי הקודם.</p>}
           {state.booking && <p>הסוכן יוכל גם לרשום ולבטל אימונים קבוצתיים ו־Open Gym ללא אישור נוסף באתר. ייתכנו כניסה להמתנה, ניצול כרטיסייה או נקודה בביטול מאוחר.</p>}
           {(remote?.startsWith('one-')||remote?.startsWith('two-'))&&<p>הסוכן יוכל לקרוא את קטלוג המסלולים ולהכין טיוטות רכישה והקפאה. בחשבון ראש משפחה הוא יראה גם שמות בני משפחה משויכים, מסלולים ותוקף.</p>}
           <p>אין הרשאה לשינוי מנוי או לתשלום ללא אישור באתר.</p>

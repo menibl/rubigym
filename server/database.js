@@ -226,6 +226,7 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
   return {
     supportsAtomicAccountIdentitySync: true,
     agents:agentStore(pool),
+    staffGrants:Object.fromEntries(['MANAGER','COACH','CALENDAR_VIEWER'].map(role=>[role,agentStore(pool,role)])),
     async changeRemoteBooking(clubId, actorId, input, expectedRevision, grant) {
       if (!grant?.link || !grant.agent || !grant.live()) return {rejected:true};
       return commitCalendarBooking(pool, clubId, actorId, input, writeBookingState, expectedRevision, grant);
