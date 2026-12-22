@@ -1,0 +1,105 @@
+import {createReadConnection} from './connect-read.js';
+import {isCancelledOccurrence} from '../shared/scheduled-occurrence.js';
+
+const profiles = {
+  manager:['read_day','read_roster','read_members','read_family'],
+  coach:['read_day','read_roster'],
+  calendar_viewer:['read_day','read_roster'],
+  trainee:['read_my_programs']
+};
+const descriptions={
+  read_day:'Daily timetable and registration counts, including Open Gym. Missing assignment does not imply no draft.',
+  read_roster:'Registered and waiting names for one date and time. Return simultaneous classes separately.',
+  read_members:'Recorded membership status and plans. Filter by exact name or recorded status; offset pages of 30.',
+  read_family:'Family names and payer flag by unique exact member name.',
+  read_my_programs:'My approved assigned training plans only.'
+};
+const string={type:'string'};
+function schema(name){
+  const date={...string,format:'date'}, time={...string,pattern:'^([01]\\d|2[0-3]):[0-5]\\d$'};
+  const properties={
+    read_day:{date},read_roster:{date,time},read_family:{name:string},
+    read_members:{name:string,status:{enum:['ACTIVE','EXPIRED','DEBT']},offset:{type:'integer',minimum:0}},
+    read_my_programs:{}
+  }[name];
+  return {type:'object',properties,required:name==='read_members'?[]:Object.keys(properties),additionalProperties:false};
+}
+const text=v=>typeof v==='string'?v.slice(0,120):null;
+const dateOk=d=>typeof d==='string'&&/^\d{4}-\d\d-\d\d$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().startsWith(d);
+export function project(data,profile,id,name,args){
+  if(!Object.hasOwn(profiles,profile)||!profiles[profile].includes(name)||!args||typeof args!=='object'||Array.isArray(args))return null;
+  const {properties,required}=schema(name);
+  if(Object.keys(args).some(k=>!Object.hasOwn(properties,k))||required.some(k=>!Object.hasOwn(args,k)))return null;
+  const users=data.users.filter(u=>!u.registrationIncomplete&&!data.deletedUserIds?.includes(u.id));
+  if(!users.some(u=>u.id===id&&u.role===profile.toUpperCase()))return null;
+  const members=users.filter(u=>u.role==='TRAINEE');
+  if(name==='read_my_programs'){
+    return {plans:(data.workoutPlans||[]).filter(p=>p.traineeId===id&&p.status==='APPROVED_ASSIGNED')
+      .map(p=>({title:text(p.title),exercises:p.exercises.map(e=>({name:text(e.name),sets:Number.isInteger(e.sets)?e.sets:null,reps:text(e.reps)}))}))};
+  }
+  if(name==='read_members'||name==='read_family'){
+    const {offset=0,status}=args;
+    if(!Number.isSafeInteger(offset)||offset<0||('status' in args&&!properties.status.enum.includes(status)))return null;
+    if('name' in args&&(!text(args.name)?.trim()||args.name.length>120))return null;
+    const found=members.filter(u=>(!args.name||u.name===args.name.trim())&&(!status||u.membershipStatus===status));
+    if(name==='read_family'){
+      if(found.length!==1)return {matches:found.length};
+      const family=found[0].familyId;
+      return {members:typeof family==='string'&&family.trim()?members.filter(u=>u.familyId===family)
+        .map(u=>({name:text(u.name),payer:u.isFamilyPayer===true})):[]};
+    }
+    return {total:found.length,members:found.slice(offset,offset+30).map(u=>({name:text(u.name),
+      primary:text(u.membershipType),secondary:(u.secondaryMemberships||[]).map(text),
+      status:text(u.membershipStatus),expiry:dateOk(u.membershipExpiry)?u.membershipExpiry:null,exclusive:u.membershipExpiryExclusive===true}))};
+  }
+  if(!dateOk(args.date)||('time' in args&&(typeof args.time!=='string'||!new RegExp(properties.time.pattern).test(args.time))))return null;
+  const names=new Map(members.map(u=>[u.id,text(u.name)]));
+  const slots=[];
+  for(const [rows,gym] of [[data.sessions,false],[data.openGymSessions,true]]){
+    for(const row of rows||[]){
+      if(row.date!==args.date||isCancelledOccurrence(row)||row.excludedDates?.includes(args.date))continue;
+      const time=gym?row.timeSlot.split('-')[0].trim():row.time;
+      if(args.time&&args.time!==time)continue;
+      const registered=new Set(row.registeredUsers);
+      const waiting=[...new Set(row.waitlistUsers)].filter(key=>!registered.has(key));
+      const kind=gym?'OPEN_GYM':row.isPersonalTraining?'PERSONAL':'GROUP';
+      const assigned=gym||profile==='calendar_viewer'?null:row.isPersonalTraining?
+        !!row.assignedWorkoutPlanId&&!!data.workoutPlans?.some(p=>p.id===row.assignedWorkoutPlanId):
+        !!row.assignedGroupWorkoutProgramId&&!!data.groupWorkoutPrograms?.some(p=>p.id===row.assignedGroupWorkoutProgramId);
+      const lookup=key=>names.get(key)??null;
+      slots.push({kind,time,title:kind==='GROUP'?text(row.title):null,registered:registered.size,waiting:waiting.length,assigned,
+        ...(name==='read_roster'?{names:[...registered].map(lookup),waitlist:waiting.map(lookup)}:{})});
+    }
+  }
+  return {date:args.date,zone:'Asia/Jerusalem',slots:slots.sort((a,b)=>a.time.localeCompare(b.time))};
+}
+
+// One explicit staging account per role. No persistence or reuse of member grants.
+const handlers=new Map();
+export function teamRead(request,env,identity){
+  const url=new URL(request.url);
+  const deny=()=>new Response(null,{status:404});
+  if(env.BALY_TEAM_PREVIEW!=='true'||url.origin!==env.BALY_TEAM_ORIGIN||url.protocol!=='https:'||
+    /(^|\.)balywellness\.com$/.test(url.hostname)||!env.CLUB_ID)return deny();
+  const consent=url.pathname==='/api/team-consent';
+  const channel=consent?url.searchParams.get('remote'):url.pathname.split('/agents/')[1]?.split('/')[0];
+  const profile=/^preview-(manager|coach|calendar_viewer|trainee)$/.exec(channel)?.[1];
+  if(!profile)return deny();
+  const role=profile.toUpperCase(),id=env['BALY_TEAM_'+role+'_ID'];
+  const prefix='/agents/'+channel;
+  if(!id||(!consent&&![prefix+'/mcp',prefix+'/connect/token',prefix+'/connect/authorize',
+    '/.well-known/oauth-protected-resource'+prefix+'/mcp','/.well-known/oauth-authorization-server'+prefix].includes(url.pathname)))return deny();
+  if(consent)url.pathname='/api/connect-read';
+  const scope='baly.'+profile+'.read';
+  if(!handlers.has(profile))handlers.set(profile,createReadConnection(Date.now,'dot',{client:'baly-'+channel}));
+  const catalog=profiles[profile].map(name=>({name,description:descriptions[name],inputSchema:schema(name),
+    annotations:{readOnlyHint:true},securitySchemes:[{type:'oauth2',scopes:[scope]}]}));
+  const team={role,scope,catalog,async run(name,args){
+    const state=await env.STATE_STORE.getClubState(env.CLUB_ID);
+    return project(state.payload,profile,id,name,args);
+  }};
+  return handlers.get(profile)(consent?new Request(url,request):request,{
+    team,remotePrefix:prefix,STATE_STORE:env.STATE_STORE,CLUB_ID:env.CLUB_ID,
+    BALY_MCP_MODE:'private-read',BALY_MCP_ORIGIN:url.origin,BALY_CONNECT_TRAINEE_ID:id
+  },identity);
+}

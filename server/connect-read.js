@@ -76,6 +76,7 @@ export function createReadConnection(clock=Date.now,agent='dot',native) {
       const resource=issuer+'/mcp';
       const grok=prefix==='/agents/grok';
       const optionalResource=grok || (prefix==='/agents/unified' && agent==='muse');
+      const role=env.team?.role??'TRAINEE', scope=env.team?.scope??'baly.read';
       const pilot=typeof env.agentAction==='function';
       const scopes=pilot?[scope,bookingScope]:[scope];
       const context=JSON.stringify([issuer,club,env.sharedFlow||id]);
@@ -114,7 +115,7 @@ export function createReadConnection(clock=Date.now,agent='dot',native) {
       if (path==='/api/connect-read') {
         if (req.headers.get('origin')!==url.origin || type!=='application/json') return denied();
         const who=await identity();
-        if (who?.account?.role!=='TRAINEE' || who.account.user_id!==id ||
+        if (who?.account?.role!==role || who.account.user_id!==id ||
             who.session.club_id!==club || who.session.user_id!==id || !who.session.tokenHash) return denied();
         const body=await req.json();
         if (body.userId!==id || binding!==context) return report('wrong_account',denied());
@@ -172,7 +173,7 @@ export function createReadConnection(clock=Date.now,agent='dot',native) {
         const session=await env.STATE_STORE.getSession(authorized.session);
         const account=await env.STATE_STORE.getAccount(club,id);
         if (grant!==authorized || clock()>=authorized.until || session?.club_id!==club ||
-            session.user_id!==id || account?.role!=='TRAINEE' || account.user_id!==id) {
+            session.user_id!==id || account?.role!==role || account.user_id!==id) {
           if (grant===authorized) grant=undefined;
           return report('session_or_account_changed',json({error:'invalid_grant'},400));
         }
@@ -200,7 +201,7 @@ export function createReadConnection(clock=Date.now,agent='dot',native) {
       if(['initialize','tools/list','tools/call'].includes(rpc?.method))env.agentTrace?.(rpc.method);
       const discovery=rpc?.jsonrpc==='2.0' && ['initialize','ping','tools/list','notifications/initialized',
         'resources/list','resources/templates/list','prompts/list'].includes(rpc.method);
-      if (grok || !discovery || req.headers.has('authorization')) {
+      if (env.team || grok || !discovery || req.headers.has('authorization')) {
         const bearer=req.headers.get('authorization')?.match(/^Bearer ([\w-]{43})$/i)?.[1];
         if (!bearer || current?.token!==hash(bearer)) return challenge();
         if (current.reset<=now) { current.calls=0; current.reset=now+60000; }
@@ -209,7 +210,7 @@ export function createReadConnection(clock=Date.now,agent='dot',native) {
         const session=env.durable||await env.STATE_STORE.getSession(current.session);
         if (!live() || session?.club_id!==club || session.user_id!==id) return challenge();
         const account=await env.STATE_STORE.getAccount(club,id);
-        if (!live() || account?.role!=='TRAINEE' || account.user_id!==id) return challenge();
+        if (!live() || account?.role!==role || account.user_id!==id) return challenge();
       }
       function live() { return !!current && current===grant && clock()<current.until; }
       const store=env.STATE_STORE;
@@ -231,6 +232,12 @@ export function createReadConnection(clock=Date.now,agent='dot',native) {
         const securitySchemes=[{type:'oauth2',scopes}];
         return result({tools:[...tools,...enabledActions].map(tool=>({...tool,securitySchemes,
           _meta:{...tool._meta,securitySchemes}}))});
+      }
+      if(env.team){
+        if(rpc.method==='tools/list')return result({tools:env.team.catalog});
+        if(rpc.method!=='tools/call')return error(-32601);
+        const value=await env.team.run(rpc.params?.name,rpc.params?.arguments??{});
+        return live()&&value?result({content:[{type:'text',text:JSON.stringify(value)}]}):error(-32602);
       }
       if (rpc.method==='tools/list') return result({tools:pilot?[...tools,...enabledActions]:tools});
       if (rpc.method!=='tools/call') return error(-32601);

@@ -823,6 +823,8 @@ export default function App() {
     );
   }
 
+  if (activeUser.role === UserRole.CALENDAR_VIEWER && new URLSearchParams(window.location.search).get('remote')==='preview-calendar_viewer')
+    return <AgentConsent key={activeUser.id} userId={activeUser.id} name={activeUser.name}/>;
   if (activeUser.role === UserRole.CALENDAR_VIEWER) return <CalendarViewer user={activeUser} users={users}
     sessions={sessions} openGymSessions={openGymSessions} onLogout={handleLogout} />;
 
@@ -1004,7 +1006,7 @@ export default function App() {
         <div className="dashboard-stage transition-all duration-300">
           {activeUser.role===UserRole.TRAINEE && !workspaceView && !new URLSearchParams(window.location.search).has('connect') &&
             <AgentHub key={activeUser.id} />}
-          {activeUser.role===UserRole.TRAINEE && new URLSearchParams(window.location.search).get('connect')==='agent' &&
+          {(activeUser.role===UserRole.TRAINEE || new URLSearchParams(window.location.search).get('remote')==='preview-'+activeUser.role.toLowerCase()) && new URLSearchParams(window.location.search).get('connect')==='agent' &&
             <AgentConsent key={activeUser.id} userId={activeUser.id} name={activeUser.name} />}
           {activeUser.role===UserRole.TRAINEE && window.location?.origin==='https://balywellness.com' &&
             new URLSearchParams(window.location.search).get('connect')==='pilot' &&
