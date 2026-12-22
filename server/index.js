@@ -1,3 +1,4 @@
+import {teamRead} from './team-read.js';
 import {remoteAgents} from './remote-agents.js';
 import { connectPilot } from './connect-pilot.js';
 import { connectRoute } from './connect-read.js';
@@ -2693,6 +2694,9 @@ const handleApi = async (request, env, url) => {
     }
     if (['/api/admin/remote-agents','/api/remote-consent','/api/my-agents'].includes(url.pathname)) return remoteAgents(request,env,getIdentity);
     if (url.pathname === '/api/admin/connect-access') return env.connectHandler?.(request,env,getIdentity) ?? new Response(null,{status:404});
+    if (url.pathname==='/api/team-consent') return teamRead(request,env,()=>getIdentity({
+      allowViewer:url.searchParams.get('remote')==='preview-calendar_viewer'
+    }));
     if (url.pathname === '/api/connect-read') return env.connectHandler?.(request,env,getIdentity) ?? new Response(null,{status:404});
     if (url.pathname.startsWith('/api/connect-pilot/')) {
       return await connectPilot(request,env,getIdentity);
@@ -3411,6 +3415,7 @@ const handleApi = async (request, env, url) => {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (/^\/(?:\.well-known\/oauth-(?:authorization-server|protected-resource)\/)?agents\/preview-/.test(url.pathname)) return teamRead(request,env);
     if (url.pathname.startsWith('/agents/') || (url.pathname.startsWith('/.well-known/') && url.pathname.includes('/agents/'))) return remoteAgents(request,env);
     if (connectRoute(url.pathname)) return env.connectHandler?.(request,env) ?? new Response(null,{status:404});
     if (url.pathname.startsWith('/api/')) return withRequestTiming(request, env, scoped => handleApi(request, scoped, url));
