@@ -23,7 +23,8 @@ function ManagerReview({userId,remote,review}:{userId:string;remote:string;revie
   useEffect(()=>{void send();},[]);
   const labels:Record<string,string>={member:'מתאמן',date:'תאריך',time:'שעה',kind:'סוג',action:'פעולה',newTime:'שעה חדשה',capacity:'תפוסה',title:'כותרת',content:'הודעה',exercises:'תרגילים',meals:'ארוחות',calories:'קלוריות',protein:'חלבון',carbs:'פחמימות',fat:'שומן'};
   return <section dir="rtl" className="space-y-3 rounded-xl border border-amber-400 p-4 text-white bg-slate-950">
-    <h2>אישור מנהל · סביבת בדיקה</h2>
+    <h2>אישור מנהל · {window.location.hostname==='balywellness.com'?'שינוי בנתוני המועדון בפועל':'סביבת בדיקה'}</h2>
+    <p>בדקו את הפרטים לפני האישור. הקישור תקף לחמש דקות בלבד. יציאה ללא אישור אינה מבצעת שינוי.</p>
     {!data?<p role="status">{message}</p>:<>
       <strong>{data.label}</strong><p>{data.summary}</p>
       {Object.entries(data.details).map(([k,v])=><p className="whitespace-pre-wrap break-words" key={k}>{labels[k]||k}: <bdi>{Array.isArray(v)?v.join(' · '):k==='action'&&v==='CANCEL'?'ביטול הרשמה':k==='action'&&v==='BOOK'?'הרשמה':String(v)}</bdi></p>)}

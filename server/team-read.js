@@ -87,7 +87,8 @@ export async function teamRead(request,env,identity){
   const consent=url.pathname==='/api/team-consent';
   const channel=consent?url.searchParams.get('remote'):url.pathname.split('/agents/')[1]?.split('/')[0];
   const editing=/^preview-manager-edit-(dot|claude|grok|muse|local|other)$/.test(channel);
-  if(editing && (production||env.NODE_ENV==='production'||env.BALY_TEAM_MANAGER_EDIT!=='true'))return deny();
+  if(editing && (production ? env.BALY_MANAGER_EDIT_ENABLED!=='true'
+    : env.NODE_ENV==='production'||env.BALY_TEAM_MANAGER_EDIT!=='true'))return deny();
   const staff=/^preview-(manager|coach|calendar_viewer)-(dot|claude|grok|muse|local|other)$/.exec(editing?channel.replace('-edit-','-'):channel);
   const profile=staff?.[1]??/^preview-(manager|coach|calendar_viewer|trainee)$/.exec(channel)?.[1];
   if(!profile)return deny();
