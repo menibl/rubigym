@@ -59,14 +59,15 @@ export async function sharedAgent(req,env,identity,link,consent){
     const p=new URLSearchParams(body);
     if(p.get('grant_type')==='refresh_token'){
       const json=(data,status)=>Response.json(data,{status,headers:{'Cache-Control':'no-store',Pragma:'no-cache'}});
-      const invalid=()=>{env.agentTrace?.('refresh_rejected');return json({error:'invalid_grant'},400);};
+      if(grok)env.agentTrace?.('refresh_request');
+      const invalid=(label='refresh_rejected')=>{env.agentTrace?.(grok?label:'refresh_rejected');return json({error:'invalid_grant'},400);};
       const token=p.get('refresh_token'),client=p.get('client_id');
-      if(grok!==(client===grokAuto||grokClients.some(c=>c.client===client)))return invalid();
+      if(grok!==(client===grokAuto||grokClients.some(c=>c.client===client)))return invalid('refresh_client');
       if(req.headers.has('cookie')||req.headers.has('authorization')||
-        req.headers.get('content-type')?.split(';')[0]!=='application/x-www-form-urlencoded'||
-        new Set(p.keys()).size!==[...p.keys()].length||!client||!token||!/^[-\w]{43}$/.test(token)||
-        (p.has('resource')&&p.get('resource')!==origin+prefix+'/mcp')||
-        (p.has('scope')&&!['baly.read baly.book','baly.book baly.read'].includes(p.get('scope'))))return invalid();
+        req.headers.get('content-type')?.split(';')[0]!=='application/x-www-form-urlencoded')return invalid('refresh_headers');
+      if(new Set(p.keys()).size!==[...p.keys()].length||!client||!token||!/^[-\w]{43}$/.test(token))return invalid('refresh_format');
+      if(p.has('resource')&&p.get('resource')!==origin+prefix+'/mcp')return invalid('refresh_resource');
+      if(p.has('scope')&&!['baly.read baly.book','baly.book baly.read'].includes(p.get('scope')))return invalid('refresh_scope');
       const result=await durableStore.issue(club,origin,client,token);
       if(result)env.agentTrace?.('refresh_ok');
       return result?json(result,200):invalid();

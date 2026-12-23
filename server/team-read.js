@@ -119,7 +119,7 @@ export async function teamRead(request,env,identity){
     return project(state.payload,profile,ctx.BALY_CONNECT_TRAINEE_ID,name,args);
   }};
   const ctx={
-    team,remotePrefix:prefix,STATE_STORE:env.STATE_STORE,CLUB_ID:club,
+    team,remotePrefix:prefix,STATE_STORE:env.STATE_STORE,CLUB_ID:club,traceReason:env.agentTrace,
     BALY_MCP_MODE:'private-read',BALY_MCP_ORIGIN:url.origin,BALY_CONNECT_TRAINEE_ID:id
   };
   const req=consent?new Request(url,request):request;

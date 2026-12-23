@@ -154,6 +154,7 @@ export function createReadConnection(clock=Date.now,agent='dot',native) {
         if (!unique(p)) return report('duplicate',json({error:'invalid_grant'},400));
         if (p.get('client_id')!==client) return report('client',json({error:'invalid_grant'},400));
         if(env.privateLookup && p.get('grant_type')==='refresh_token'){
+          if(env.team&&agent==='grok')env.traceReason?.('refresh_request');
           if(req.headers.has('authorization') || (p.has('resource')&&p.get('resource')!==resource))return invalid();
           const renewed=await env.privateLookup('renew',p.get('refresh_token'),p.get('scope'));
           return renewed?report('refresh_ok',json(renewed,200,{'Cache-Control':'no-store',Pragma:'no-cache'})):report('refresh_rejected',json({error:'invalid_grant'},400));
