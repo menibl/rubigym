@@ -1,6 +1,22 @@
 import {localClient,grokClients,museClient} from '../../shared/agent-client.js';
 import React, {useState,useEffect,useRef} from 'react';
 
+type PersonalDay={title:string;exercises:{name:string;sets:number;reps:string;rest_seconds:number}[]};
+function PersonalReview({details}:{details:Record<string,unknown>}){
+  return <section className="space-y-3 break-words">
+    <p>מזהה מתאמן: <bdi>{String(details.member_id)}</bdi></p>
+    <h3 className="font-bold">{String(details.title)}</h3>
+    <p>מטרה: {String(details.goal)}</p>
+    <p>{String(details.weeks)} שבועות · {String(details.sessions_per_week)} אימונים בשבוע</p>
+    {(details.workouts as PersonalDay[]).map((day,i)=><section key={i} className="rounded-xl border border-slate-600 p-3">
+      <h4 className="text-amber-300">אימון {i+1} · {day.title}</h4>
+      <ol>{day.exercises.map((e,j)=><li className="py-2" key={j}>
+        <bdi>{e.name}</bdi> · {e.sets} סטים · <bdi>{e.reps}</bdi> חזרות · {e.rest_seconds} שניות מנוחה
+      </li>)}</ol>
+    </section>)}
+  </section>;
+}
+
 function ManagerReview({userId,remote,review}:{userId:string;remote:string;review:string}){
   const [data,setData]=useState<{label:string;summary:string;details:Record<string,unknown>;confirm:string}>();
   const [message,setMessage]=useState('בודקים את הבקשה…');
@@ -27,7 +43,8 @@ function ManagerReview({userId,remote,review}:{userId:string;remote:string;revie
     <p>בדקו את הפרטים לפני האישור. הקישור תקף לחמש דקות בלבד. יציאה ללא אישור אינה מבצעת שינוי.</p>
     {!data?<p role="status">{message}</p>:<>
       <strong>{data.label}</strong><p>{data.summary}</p>
-      {Object.entries(data.details).map(([k,v])=><p className="whitespace-pre-wrap break-words" key={k}>{labels[k]||k}: <bdi>{Array.isArray(v)?v.join(' · '):k==='action'&&v==='CANCEL'?'ביטול הרשמה':k==='action'&&v==='BOOK'?'הרשמה':String(v)}</bdi></p>)}
+      {Array.isArray(data.details.workouts)?<PersonalReview details={data.details}/>:
+        Object.entries(data.details).map(([k,v])=><p className="whitespace-pre-wrap break-words" key={k}>{labels[k]||k}: <bdi>{Array.isArray(v)?v.join(' · '):k==='action'&&v==='CANCEL'?'ביטול הרשמה':k==='action'&&v==='BOOK'?'הרשמה':String(v)}</bdi></p>)}
       <button className="bg-amber-300 text-black rounded-xl p-3" onClick={()=>send(data.confirm)}>אישור וביצוע השינוי</button>
     </>}
     <a href="/" className="block underline">חזרה ללא פעולה נוספת</a>

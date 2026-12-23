@@ -1875,6 +1875,11 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
               </div>
             ) : traineeWorkout && traineeWorkout.exercises.length > 0 ? (
               <div className="space-y-6">
+                {traineeWorkout.weeks&&<section className="rounded-xl border border-amber-400/40 p-4">
+                  <h3 className="font-bold">{traineeWorkout.title}</h3>
+                  <p>{traineeWorkout.goal}</p>
+                  <p>{traineeWorkout.weeks} שבועות · {traineeWorkout.trainingDaysPerWeek} אימונים בשבוע</p>
+                </section>}
                 {/* Visual Muscle Allocation Stats Tracker (Section 7) */}
                 <div className="bg-slate-50 border border-slate-150 rounded-xl p-4">
                   <h4 className="text-xs font-bold text-slate-700 mb-2.5 flex items-center gap-1">
