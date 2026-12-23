@@ -287,11 +287,13 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
   const defaultCoach = users.find(u => u.role === UserRole.COACH) || { id: 'coach-1', name: 'דניאל לוי' };
   const [selectedCoachId, setSelectedCoachId] = useState(defaultCoach.id);
 
+  useEffect(() => {
+    if (!feedbackMsg) return;
+    const timer = window.setTimeout(() => setFeedbackMsg(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [feedbackMsg]);
   const showFeedback = (text: string, type: 'success' | 'error' = 'success') => {
-    setFeedbackMsg({ text, type });
-    setTimeout(() => {
-      setFeedbackMsg(null);
-    }, 5000);
+    setFeedbackMsg(previous => previous?.text === text && previous.type === type ? previous : { text, type });
   };
 
   const freezeActive = isMembershipFreezeActive(activeUser);
@@ -455,7 +457,12 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
     }
     if (!pending || (pending.mode === 'REGISTRATION' && !pending.resumedAuthenticatedRegistration) || pending.userId !== activeUser.id) return;
     const controller = new AbortController();
-    const onRetry = () => showFeedback('ממתינים לאישור מרווחית ובודקים שוב אוטומטית. אין לבצע תשלום נוסף.');
+    let waitingShown=false;
+    const onRetry = () => {
+      if (waitingShown || controller.signal.aborted) return;
+      waitingShown=true;
+      showFeedback('ממתינים לאישור מרווחית ובודקים שוב אוטומטית. אין לבצע תשלום נוסף.');
+    };
     if (pending.familySplitBatchId) {
       setPaymentStarting(true);
       continueFamilySplitPayment(pending.familySplitBatchId, activeUser.id, pending.familySplitItemId, { signal: controller.signal, onRetry })

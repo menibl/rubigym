@@ -27,14 +27,14 @@ export function connectionPrompt(agent: Agent) {
   ].join('\n');
 }
 
-type Staff='manager'|'coach'|'calendar_viewer';
+type Staff='manager-edit'|'manager'|'coach'|'calendar_viewer';
 const channel=(staff:Staff,agent:Agent)=>'preview-'+staff+'-'+agent;
 export function staffPrompt(staff:Staff,agent:Agent,origin:string){
   const route=channel(staff,agent);
   return [
-    'צור חיבור צוות נפרד ל־BALY ב־'+labels[agent]+'. אל תשנה חיבורי מתאמנים. קריאה בלבד.',
+    staff==='manager-edit'?'צור חיבור מנהל נפרד לסביבת הבדיקה. הכנת שינויים בלבד. שלח למנהל את קישור האישור ואל תאשר בעצמך. אין לשנות חיבורים קיימים.':'צור חיבור צוות נפרד ל־BALY ב־'+labels[agent]+'. אל תשנה חיבורי מתאמנים. קריאה בלבד.',
     'Streamable HTTP MCP: '+origin+'/agents/'+route+'/mcp',
-    'OAuth authorization code, PKCE S256, DCR or public client baly-'+route+', auth method none. Scope: baly.'+staff+'.read',
+    'OAuth authorization code, PKCE S256, DCR or public client baly-'+route+', auth method none. Scope: baly.'+(staff==='manager-edit'?'manager.edit':staff+'.read'),
     agent==='other'||agent==='local'?'Only supported loopback callbacks are allowed. Never impersonate a different agent.':'Use only your own registered callback.',
     'Rotate refresh tokens securely for up to 90 days. Never expose secrets in chat.',
     'פתח את מסך האישור של BALY. אין לבקש סיסמאות או קודים בצ׳אט. לאחר האישור בדוק tools/list בלבד. אם אין תמיכה הסבר מה חסר.'
@@ -113,8 +113,12 @@ export function ConnectStart() {
 }
 
 export function AgentHub({staff}:{staff?:Staff}={}) {
+  const [editing,setEditing]=useState(false);
+  const available=staff==='manager'&&!/(^|\.)balywellness\.com$/.test(window.location.hostname);
+  const selected=available&&editing?'manager-edit':staff;
   return <details dir="rtl" className="mb-4 rounded-2xl border border-amber-400/40 bg-slate-950 p-4 text-white">
-    <summary className="cursor-pointer font-bold text-amber-300">חיבור לסוכן AI · BALY Connect{staff?' · '+(staff==='manager'?'מנהל':'מאמן')+' · קריאה בלבד':''}</summary>
-    <ConnectionPicker staff={staff}/>
+    <summary className="cursor-pointer font-bold text-amber-300">חיבור לסוכן AI · BALY Connect{staff?' · '+(staff==='manager'?'מנהל':'מאמן')+(selected==='manager-edit'?' · עריכה באישור':' · קריאה בלבד'):''}</summary>
+    {available&&<label><input type="checkbox" checked={editing} onChange={e=>setEditing(e.target.checked)}/> חיבור נפרד לעריכה באישור המנהל באתר · בדיקות בלבד</label>}
+    <ConnectionPicker key={selected} staff={selected}/>
   </details>;
 }

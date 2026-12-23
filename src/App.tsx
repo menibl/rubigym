@@ -510,7 +510,7 @@ export default function App() {
         // Retain periodic read-time repair (legacy profiles/calendar terms),
         // even if no other device has created a revision in the meantime.
         const requireFullState = force || Date.now() - lastFullStateRefreshRef.current >= 5 * 60 * 1000;
-        const latest = requireFullState ? await getClubState() : await getClubStateIfChanged(revisionRef.current);
+        const latest = requireFullState ? await getClubState(!force) : await getClubStateIfChanged(revisionRef.current);
         if (requireFullState) lastFullStateRefreshRef.current = Date.now();
         if (
           latest && !cancelled

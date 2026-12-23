@@ -1,4 +1,5 @@
 import {staffConnection} from './staff-connection.js';
+import {editCatalog, prepareEdit, reviewEdit} from './manager-edit.js';
 import {createReadConnection} from './connect-read.js';
 import {isCancelledOccurrence} from '../shared/scheduled-occurrence.js';
 
@@ -77,7 +78,7 @@ export function project(data,profile,id,name,args){
 
 // One explicit account per role. No persistence or reuse of member grants.
 const handlers=new Map();
-export function teamRead(request,env,identity){
+export async function teamRead(request,env,identity){
   const url=new URL(request.url);
   const deny=()=>new Response(null,{status:404});
   const production=url.origin==='https://balywellness.com';
@@ -85,7 +86,9 @@ export function teamRead(request,env,identity){
     /(^|\.)balywellness\.com$/.test(url.hostname)||!env.CLUB_ID))return deny();
   const consent=url.pathname==='/api/team-consent';
   const channel=consent?url.searchParams.get('remote'):url.pathname.split('/agents/')[1]?.split('/')[0];
-  const staff=/^preview-(manager|coach|calendar_viewer)-(dot|claude|grok|muse|local|other)$/.exec(channel);
+  const editing=/^preview-manager-edit-(dot|claude|grok|muse|local|other)$/.test(channel);
+  if(editing && (production||env.NODE_ENV==='production'||env.BALY_TEAM_MANAGER_EDIT!=='true'))return deny();
+  const staff=/^preview-(manager|coach|calendar_viewer)-(dot|claude|grok|muse|local|other)$/.exec(editing?channel.replace('-edit-','-'):channel);
   const profile=staff?.[1]??/^preview-(manager|coach|calendar_viewer|trainee)$/.exec(channel)?.[1];
   if(!profile)return deny();
   if(production){
@@ -103,12 +106,15 @@ export function teamRead(request,env,identity){
   if(!id||(!consent&&![prefix+'/mcp',prefix+'/connect/token',prefix+'/connect/authorize',...(staff?[prefix+'/connect/register']:[]),
     '/.well-known/oauth-protected-resource'+prefix+'/mcp','/.well-known/oauth-authorization-server'+prefix].includes(url.pathname)))return deny();
   if(consent)url.pathname='/api/connect-read';
-  const scope='baly.'+profile+'.read';
+  const scope=editing?'baly.manager.edit':'baly.'+profile+'.read';
   const key=(production?'live:':'test:')+profile;
   const catalog=profiles[profile].map(name=>({name,description:descriptions[name],inputSchema:schema(name),
     annotations:{readOnlyHint:true},securitySchemes:[{type:'oauth2',scopes:[scope]}]}));
+  if(editing)catalog.push(...editCatalog);
   const team={role,scope,catalog,async run(name,args){
     const state=await env.STATE_STORE.getClubState(club);
+    if(editing && editCatalog.some(t=>t.name===name))
+      return prepareEdit(state,ctx,channel,name,args);
     return project(state.payload,profile,ctx.BALY_CONNECT_TRAINEE_ID,name,args);
   }};
   const ctx={
@@ -117,6 +123,14 @@ export function teamRead(request,env,identity){
   };
   const req=consent?new Request(url,request):request;
   if(staff){
+    if(editing&&consent){
+      if(request.method!=='POST'||request.headers.get('origin')!==url.origin||
+        !request.headers.get('content-type')?.startsWith('application/json'))return deny();
+      const body=await req.clone().json().catch(()=>null);
+      if(body?.action==='approve'&&body.managerEdit!==true)return deny();
+      if(['inspectEdit','applyEdit'].includes(body?.action))
+        return reviewEdit(ctx,channel,staff[2],body,await identity());
+    }
     team.renewable=true;
     team.accountBound=accountBound;
     return staffConnection(req,ctx,identity,staff[2],channel);

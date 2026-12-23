@@ -1,5 +1,6 @@
 export type RecoveryDiagnostic={time:string;operation:string;method:string;release:string;browser:string;online:boolean;kind:'OFFLINE'|'CONNECTION_FAILED'};
-export type RecoverySnapshot={update:boolean;problem:boolean;diagnostic?:RecoveryDiagnostic;probe:'idle'|'checking'|'reachable'|'failed';blocked:boolean};
+export type RecoverySnapshot={update:boolean;problem:boolean;delayed?:boolean;diagnostic?:RecoveryDiagnostic;probe:'idle'|'checking'|'reachable'|'failed';blocked:boolean};
+type Poll='state'|'calendar';
 type Dependencies={fetch:typeof fetch;online:()=>boolean;release:()=>string;browser:()=>string;blocked:()=>boolean;reload:()=>void;report:(d:RecoveryDiagnostic)=>void;probeUrl:string};
 const operation=(url:string)=>{
   // Never retain paths containing IDs, query strings, request bodies or tokens.
@@ -13,24 +14,53 @@ const operation=(url:string)=>{
 export function createConnectionRecovery(deps:Dependencies){
   let snapshot:RecoverySnapshot={update:false,problem:false,probe:'idle',blocked:false},writes=0;
   const listeners=new Set<()=>void>();
+  const failures={state:0,calendar:0};
+  let offered='',muted=false;
+  const releaseKey='baly-dismissed-release';
   const publish=(patch:Partial<RecoverySnapshot>)=>{snapshot={...snapshot,...patch};listeners.forEach(listener=>listener());};
   const blocked=()=>{try{return writes>0 || deps.blocked();}catch{return true;}};
   return {
     getSnapshot:()=>snapshot,
     subscribe(listener:()=>void){listeners.add(listener);return()=>{listeners.delete(listener);};},
-    offerUpdate(){publish({update:true});},
-    dismiss(){publish({update:false,problem:false,blocked:false});},
-    async fetch(input:RequestInfo|URL,init?:RequestInit){
+    offerUpdate(version=''){
+      if(version){
+        if(version===offered)return;
+        offered=version;
+        try{if(localStorage.getItem(releaseKey)===version)return;}catch{/* in-memory fallback */}
+      }
+      publish({update:true});
+    },
+    dismiss(){
+      if(snapshot.problem){publish({problem:false,diagnostic:undefined,probe:'idle',blocked:false});return;}
+      if(snapshot.update&&offered)try{localStorage.setItem(releaseKey,offered);}catch{/* private browsing */}
+      if(snapshot.delayed)muted=true;
+      publish({update:false,delayed:false,blocked:false});
+    },
+    async fetch(input:RequestInfo|URL,init?:RequestInit,poll?:Poll){
       const method=(init?.method || (typeof Request!=='undefined' && input instanceof Request ? input.method:'GET')).toUpperCase();
       const mutation=!['GET','HEAD','OPTIONS'].includes(method);
       if(mutation)writes++;
-      try{return await deps.fetch(input,init);}
+      const background=method==='GET'?poll:undefined;
+      try{
+        const response=await deps.fetch(input,init);
+        if(background&&response.ok){
+          failures[background]=0;
+          if(failures.state<3&&failures.calendar<3){
+            muted=false;
+            if(snapshot.delayed)publish({delayed:false});
+          }
+        }
+        return response;
+      }
       catch(error){
         if(init?.signal?.aborted || (error instanceof Error && error.name==='AbortError'))throw error;
         const url=typeof input==='string' ? input:input instanceof URL ? input.href:input.url;
         const diagnostic:RecoveryDiagnostic={time:new Date().toISOString(),operation:operation(url),method,
           release:deps.release(),browser:deps.browser(),online:deps.online(),kind:deps.online() ? 'CONNECTION_FAILED':'OFFLINE'};
-        publish({problem:true,diagnostic,probe:'idle'});try{deps.report(diagnostic);}catch{/* Diagnostics must never replay or mask a failed request. */}
+        if(background){
+          if(++failures[background]===3&&!muted&&!snapshot.delayed)publish({delayed:true});
+        }else publish({problem:true,diagnostic,probe:'idle'});
+        try{deps.report(diagnostic);}catch{/* Diagnostics must never replay or mask a failed request. */}
         // A failed mutation might have reached the server. Never replay it.
         const message=mutation
           ? 'החיבור נקטע ולא התקבלה תשובה. ייתכן שהפעולה נקלטה; היא לא נשלחה שוב אוטומטית. בדקו את המצב לפני ניסיון נוסף.'
@@ -94,4 +124,4 @@ export const connectionRecovery=createConnectionRecovery({
   report:diagnostic=>console.warn('BALY connection diagnostic',diagnostic),
   probeUrl:typeof window==='undefined' ? '/index.html':new URL(`${import.meta.env.BASE_URL || '/'}index.html`,window.location.origin).href,
 });
-export const recoveryFetch:typeof fetch=(input,init)=>connectionRecovery.fetch(input,init);
+export const recoveryFetch=(input:RequestInfo|URL,init?:RequestInit,poll?:Poll)=>connectionRecovery.fetch(input,init,poll);

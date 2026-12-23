@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 test('only background refresh is conditional; hydration and save conflict recovery remain full reads', () => {
   const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
   const refresh = app.slice(app.indexOf('const refreshClubState ='), app.indexOf('// In-app notification delivery'));
-  assert.match(refresh, /requireFullState \? await getClubState\(\) : await getClubStateIfChanged\(revisionRef.current\)/);
+  assert.match(refresh, /requireFullState \? await getClubState\(!force\) : await getClubStateIfChanged\(revisionRef.current\)/);
   assert.match(refresh, /force \|\| Date.now\(\) - lastFullStateRefreshRef.current >= 5 \* 60 \* 1000/);
   for (const ref of ['programSaveBlockedRef', 'savingClubStateRef', 'pendingClubStateRef', 'localEditsPendingRef']) {
     assert.match(refresh, new RegExp(`&& !${ref}\\.current`));

@@ -8,6 +8,9 @@ for (const agent of ['dot','claude','muse','grok','local','other'] as const) {
     location:{hostname:'balywellness.com',search:'?agent='+agent}
   }});
   const prompt = connectionPrompt(agent);
+  const edit=staffPrompt('manager-edit',agent,'https://stage.invalid');
+  assert.ok(edit.includes('/agents/preview-manager-edit-'+agent+'/mcp')&&edit.includes('baly.manager.edit'));
+  assert.doesNotMatch(renderToStaticMarkup(<AgentHub staff="manager"/>),/חיבור נפרד לעריכה/);
   for(const role of ['manager','coach','calendar_viewer'] as const){
     const value=staffPrompt(role,agent,'https://stage.invalid');
     assert.ok(value.includes('https://stage.invalid/agents/preview-'+role+'-'+agent+'/mcp'));
@@ -15,6 +18,7 @@ for (const agent of ['dot','claude','muse','grok','local','other'] as const) {
     assert.doesNotMatch(value,/baly\.book|balywellness\.com/);
     assert.equal(renderToStaticMarkup(<AgentHub staff={role}/>).match(/העתק פרומפט/g)?.length,1);
     window.location.hostname='stage.invalid';
+    assert.equal(renderToStaticMarkup(<AgentHub staff={role}/>).includes('חיבור נפרד לעריכה'),role==='manager');
     assert.equal(renderToStaticMarkup(<AgentHub staff={role}/>).match(/העתק פרומפט/g)?.length,1);
     window.location.hostname='balywellness.com';
   }
