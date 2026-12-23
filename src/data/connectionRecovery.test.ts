@@ -98,7 +98,7 @@ test('release and worker updates no longer navigate an open editor or checkout a
   const main=readFileSync(new URL('../main.tsx',import.meta.url),'utf8');
   const sw=readFileSync(new URL('../../public/sw.js',import.meta.url),'utf8');
   assert.doesNotMatch(main,/location\.reload\(|reloadForNewRelease/);
-  assert.match(main,/connectionRecovery\.offerUpdate\(\)/);assert.match(main,/pageshow/);
+  assert.match(main,/connectionRecovery\.offerUpdate\(nextEntry\.pathname\)/);assert.match(main,/pageshow/);
   assert.doesNotMatch(sw.slice(sw.indexOf("'activate'"),sw.indexOf("'push'")),/\.navigate\(/);
   assert.match(sw,/type: 'BALY_RELEASE_AVAILABLE'/);
   assert.doesNotMatch(sw,/type: 'BALY_RELEASE_UPDATED'/);
@@ -106,4 +106,29 @@ test('release and worker updates no longer navigate an open editor or checkout a
   for(const ref of ['savingClubStateRef','pendingClubStateRef','localEditsPendingRef','programSaveBlockedRef','programConflictDraftRef']){
     assert.match(app.slice(app.indexOf('useEffect(()=>registerRecoveryGuard'),app.indexOf('// Async builders')),new RegExp(ref));
   }
+});
+
+test('background failures are grouped, dismissed until recovery, and cannot mask writes',async()=>{
+  let ok=false;
+  const {recovery:r}=fixture(async()=>{if(!ok)throw new TypeError();return Response.json({});});
+  const poll=(kind:'calendar'|'state'='state')=>r.fetch('/api/state',{},kind);
+  const fail=()=>assert.rejects(poll());
+  await fail();await fail();
+  assert.ok(!r.getSnapshot().delayed&&!r.getSnapshot().problem);
+  ok=true;await poll();ok=false;
+  await fail();assert.ok(!r.getSnapshot().delayed);
+  await fail();await fail();assert.equal(r.getSnapshot().delayed,true);
+  ok=true;await poll('calendar');assert.equal(r.getSnapshot().delayed,true);
+  await poll();assert.equal(r.getSnapshot().delayed,false);
+  ok=false;await fail();await fail();await fail();r.dismiss();await fail();
+  assert.equal(r.getSnapshot().delayed,false);
+  await assert.rejects(r.fetch('/api/state',{method:'PUT'},'state'));
+  ok=true;await poll();assert.equal(r.getSnapshot().problem,true);
+  assert.equal(r.getSnapshot().diagnostic?.method,'PUT');
+});
+test('same update stays dismissed but new versions are offered',()=>{
+  const r=fixture().recovery;
+  r.offerUpdate('a.js');r.dismiss();r.offerUpdate('a.js');
+  assert.equal(r.getSnapshot().update,false);
+  r.offerUpdate('b.js');assert.equal(r.getSnapshot().update,true);
 });

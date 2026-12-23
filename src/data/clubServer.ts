@@ -62,14 +62,14 @@ const currentDemoUser = () => {
 
 const apiBase = () => (import.meta.env.VITE_API_URL || import.meta.env.VITE_AI_API_URL || import.meta.env.VITE_PAYMENT_API_URL || '').replace(/\/$/, '');
 
-const request = async <T>(path: string, init: RequestInit = {}, base = apiBase()): Promise<T> => {
+const request = async <T>(path: string, init: RequestInit = {}, base = apiBase(), poll?:'state'|'calendar'): Promise<T> => {
   if(STAGING_CONVERSATION_ENABLED) throw new Error('קריאות שרת אמיתיות חסומות בגרסת הצ׳אט הנבדקת.');
   assertOriginalTestUrl(base+path);
   const response = await fetch(`${base}${path}`, {
     ...init,
     credentials: 'include',
     headers: { 'Content-Type': 'application/json', ...(init.headers || {}) }
-  });
+  },poll);
   const result = await response.json().catch(() => ({}));
   if (!response.ok) {
     const fallback = response.status === 409
@@ -145,7 +145,7 @@ export async function getCalendarFeed(sinceRevision?: number, signal?: AbortSign
     return { revision: state.revision, serverTime: new Date().toISOString(), ...(sinceRevision === state.revision ? { unchanged: true } : {
       sessions: view.sessions, openGymSessions: view.openGymSessions, users: view.users as User[] }) };
   }
-  return request(`/api/bookings/calendar-view${sinceRevision === undefined ? '' : `?sinceRevision=${sinceRevision}`}`, { signal });
+  return request(`/api/bookings/calendar-view${sinceRevision === undefined ? '' : `?sinceRevision=${sinceRevision}`}`, { signal },apiBase(),'calendar');
 }
 export async function getBookingHistory(input: { userId?: string; date?: string; before?: { at: string; id: string } } = {}) {
   if (isPagesDemoMode()) {
@@ -555,8 +555,8 @@ export const sendPushTest = async (subscription: PushSubscription) => {
   });
 };
 
-export const getClubState = async (): Promise<ClubStateEnvelope> => {
-  if (!isPagesDemoMode()) return request<ClubStateEnvelope>('/api/state');
+export const getClubState = async (background=false): Promise<ClubStateEnvelope> => {
+  if (!isPagesDemoMode()) return request<ClubStateEnvelope>('/api/state',{},apiBase(),background?'state':undefined);
   const state = readDemoState();
   const actor = currentDemoUser();
   return actor?.role === UserRole.CALENDAR_VIEWER
@@ -601,7 +601,7 @@ export const getClubStateIfChanged = async (revision: number): Promise<ClubState
     const state = await getClubState();
     return state.revision === revision ? null : state;
   }
-  const result = await request<ClubStateEnvelope | { unchanged: true; revision: number }>(`/api/state?sinceRevision=${revision}`);
+  const result = await request<ClubStateEnvelope | { unchanged: true; revision: number }>(`/api/state?sinceRevision=${revision}`,{},apiBase(),'state');
   return 'unchanged' in result ? null : result;
 };
 
