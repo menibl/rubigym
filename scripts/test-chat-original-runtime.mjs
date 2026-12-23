@@ -149,6 +149,20 @@ try{
       assert.equal(row.club_id,club);
       assert.ok(Math.abs(row.expires.getTime()-Date.now()-90*86400000)<60000);
       assert.ok(!await store.agents.access(club,resource,original.access_token));
+      if(role==='MANAGER'){
+        const namespace='fixture-edit',editClient='baly-preview-manager-edit-dot';
+        const edit=await db.issue(club,namespace,editClient,null,{id,session,agent,redirect:'https://example.invalid'});
+        assert.equal(edit.scope,'baly.manager.edit');
+        const grant=await db.access(club,namespace,edit.access_token);
+        const managerApproval={id,grantId:grant.grant_id,namespace,clientId:editClient,session,until:Date.now()+60000};
+        const payload={users:[{id,role}],sessions:[],openGymSessions:[]};
+        const saved=await store.putClubState(club,payload,0,{managerApproval});
+        assert.equal(saved.conflict,false);
+        await db.revoke(club,namespace,id,agent);
+        assert.equal((await store.putClubState(club,payload,saved.revision,{managerApproval})).conflict,true);
+        assert.equal((await store.changeCalendarBooking(club,'member',{},saved.revision,managerApproval)).rejected,true);
+        assert.ok(await db.access(club,resource,original.access_token));
+      }
       assert.ok(!await db.issue(club,resource+'-other',clientId,original.refresh_token));
       const rotated=await db.issue(club,resource,clientId,original.refresh_token);
       assert.deepEqual((await db.access(club,resource,rotated.access_token)).expires,row.expires);

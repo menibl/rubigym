@@ -12,7 +12,7 @@ for(const profile of ['manager','coach','calendar_viewer','manager-edit']){
   const edit=profile==='manager-edit';
   const origin=live?'https://balywellness.com':'https://stage.invalid',club=live?'baly-wellness':'demo';
   test('staff access, rotation, isolation and revocation: '+profile+' '+club,async()=>{
-    const role=edit?'MANAGER':profile.toUpperCase(),id=live&&profile==='manager'?'user-robi':'fixture',rows=new Map();
+    const role=edit?'MANAGER':profile.toUpperCase(),id=live&&role==='MANAGER'?'user-robi':'fixture',rows=new Map();
     const token=()=>randomBytes(32).toString('base64url');
     const session={user_id:id,club_id:club,tokenHash:'fixture'};
     const account={user_id:id,role};
@@ -46,10 +46,14 @@ for(const profile of ['manager','coach','calendar_viewer','manager-edit']){
       const channel='preview-'+profile+'-'+agent,base=origin+'/agents/'+channel;
       const register=uri=>call(base+'/connect/register',json({redirect_uris:[uri]}));
       if(edit){
+        env.BALY_MANAGER_EDIT_ENABLED='false';
         env.BALY_TEAM_MANAGER_EDIT='false';
         assert.equal((await register(redirect_uri)).status,404);
         env.BALY_TEAM_MANAGER_EDIT='true';
-        if(live){assert.equal((await register(redirect_uri)).status,404);continue;}
+        if(live){
+          assert.equal((await register(redirect_uri)).status,404);
+          env.BALY_MANAGER_EDIT_ENABLED='true';
+        }
       }
       assert.equal((await register('https://not-allowed.invalid/')).status,400);
       const {client_id,scope}=await (await register(redirect_uri)).json();
@@ -66,7 +70,7 @@ for(const profile of ['manager','coach','calendar_viewer','manager-edit']){
       if(live){
         const other={...account,user_id:'other'};
         const alternate=()=>teamRead(new Request(origin+'/api/team-consent?remote='+channel,
-          json({action:'approve',userId:other.user_id,request,renewable:true},{origin})),env,
+          json({action:'approve',userId:other.user_id,request,renewable:true,managerEdit:edit},{origin})),env,
           async()=>({account:other,session:{...session,user_id:other.user_id}}));
         assert.equal((await alternate()).status,404);
         other.role='TRAINEE';
@@ -103,6 +107,9 @@ for(const profile of ['manager','coach','calendar_viewer','manager-edit']){
         assert.equal((await check('applyEdit')).status,403);
         const {confirm}=await (await check('inspectEdit')).json();
         assert.equal(state.revision,before);
+        session.tokenHash='different-session';
+        assert.equal((await check('applyEdit',confirm)).status,403);
+        session.tokenHash='fixture';
         account.role='COACH';
         assert.equal((await check('applyEdit',confirm)).status,403);
         account.role=role;

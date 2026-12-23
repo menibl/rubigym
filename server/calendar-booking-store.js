@@ -85,11 +85,16 @@ export async function protectAndJournalBookingWrite(client, clubId, previous, in
   return payload;
 }
 
-export async function commitCalendarBooking(pool, clubId, actorId, input, saveState, expectedRevision, remoteGrant) {
+import {lockManagerApproval} from './agent-store.js';
+export async function commitCalendarBooking(pool, clubId, actorId, input, saveState, expectedRevision, remoteGrant, managerApproval) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const current = (await client.query('SELECT payload,revision FROM club_state WHERE club_id=$1 FOR UPDATE', [clubId])).rows[0];
+    if(managerApproval&&!await lockManagerApproval(client,clubId,managerApproval)){
+      await client.query('ROLLBACK');
+      return {rejected:true};
+    }
     if (remoteGrant) {
       const allowed = remoteGrant.durable ? await client.query(`SELECT 1 FROM baly_agent_grants g
         JOIN auth_accounts a USING(club_id,user_id)

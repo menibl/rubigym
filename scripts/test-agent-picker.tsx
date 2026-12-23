@@ -10,7 +10,8 @@ for (const agent of ['dot','claude','muse','grok','local','other'] as const) {
   const prompt = connectionPrompt(agent);
   const edit=staffPrompt('manager-edit',agent,'https://stage.invalid');
   assert.ok(edit.includes('/agents/preview-manager-edit-'+agent+'/mcp')&&edit.includes('baly.manager.edit'));
-  assert.doesNotMatch(renderToStaticMarkup(<AgentHub staff="manager"/>),/חיבור נפרד לעריכה/);
+  assert.match(renderToStaticMarkup(<AgentHub staff="manager"/>),/חיבור נפרד לעריכה/);
+  assert.doesNotMatch(renderToStaticMarkup(<AgentHub staff="coach"/>),/חיבור נפרד לעריכה/);
   for(const role of ['manager','coach','calendar_viewer'] as const){
     const value=staffPrompt(role,agent,'https://stage.invalid');
     assert.ok(value.includes('https://stage.invalid/agents/preview-'+role+'-'+agent+'/mcp'));
