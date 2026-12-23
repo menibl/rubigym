@@ -3,7 +3,11 @@ import {connectionRecovery} from '../data/connectionRecovery';
 
 export function ConnectionRecoveryNotice(){
   const state=useSyncExternalStore(connectionRecovery.subscribe,connectionRecovery.getSnapshot,connectionRecovery.getSnapshot);
-  if(!state.problem && !state.update)return null;
+  if(!state.problem && !state.update)return state.delayed?
+    <aside className="connection-recovery flex items-center justify-between gap-2" dir="rtl">
+      <span role="status">הסנכרון מתעכב. הנתונים עשויים להיות לא מעודכנים.</span>
+      <button type="button" onClick={()=>connectionRecovery.dismiss()}>סגירה</button>
+    </aside>:null;
   return <aside className="connection-recovery" dir="rtl" aria-label="עדכון וחיבור לאפליקציה">
     <strong>{state.problem ? 'לא התקבלה תשובה מהאתר':'גרסה חדשה זמינה'}</strong>
     <p role="status">{state.problem ? 'אין צורך להסיר את האפליקציה. אפשר לבדוק חיבור ולנסות טעינה מחדש כשאין עריכה או תשלום בתהליך.':'אפשר לרענן בבטחה לאחר סיום שמירה, עריכה ותשלום. לא יתבצע רענון אוטומטי.'}</p>

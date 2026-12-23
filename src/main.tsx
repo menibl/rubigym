@@ -40,7 +40,7 @@ const checkForNewRelease = async () => {
     const nextSource = parsed.querySelector<HTMLScriptElement>('script[type="module"][src]')?.getAttribute('src');
     if(nextSource){
       const nextEntry=new URL(nextSource,response.url);
-      if(nextEntry.origin===window.location.origin && nextEntry.href!==currentEntryScript)connectionRecovery.offerUpdate();
+      if(nextEntry.origin===window.location.origin && nextEntry.href!==currentEntryScript)connectionRecovery.offerUpdate(nextEntry.pathname);
     }
   } catch {
     // An offline device will retry when it becomes visible or reconnects.
