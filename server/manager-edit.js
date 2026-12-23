@@ -5,8 +5,14 @@ import {isCancelledOccurrence} from '../shared/scheduled-occurrence.js';
 const text={type:'string',minLength:1,maxLength:120};
 const long={...text,maxLength:3000};
 const number=maximum=>({type:'integer',minimum:1,maximum});
+const record=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
+const list=(items,maxItems)=>({type:'array',items,minItems:1,maxItems});
+const exercise=record({name:text,sets:number(30),reps:text,rest_seconds:{type:'integer',minimum:0,maximum:900}});
+const workout=record({title:text,exercises:list(exercise,30)});
 const slot={date:{...text,pattern:'^[0-9]{4}-[0-9]{2}-[0-9]{2}$'},time:{...text,pattern:'^([01][0-9]|2[0-3]):[0-5][0-9]$'}};
 const definitions={
+  prepare_personal_workout:['הכנת תוכנית אישית. יש לאתר מתאמן יחיד לפי שם מלא ב־read_members ולהשתמש רק ב־member_id שהוחזר. יש לספק אימון אחד לכל יום אימון שבועי',
+    {member_id:text,title:text,goal:text,weeks:number(52),sessions_per_week:number(7),workouts:list(workout,7)}],
   prepare_booking:['הרשמה או ביטול לפי כללי המועדון, כולל המתנה, כרטיסייה ונקודות ביטול מאוחר',
     {...slot,kind:{enum:['GROUP','OPEN_GYM']},member:text,action:{enum:['BOOK','CANCEL']}}],
   prepare_schedule:['עדכון כותרת, שעה ותפוסה לשיעור קבוצתי חד פעמי פנוי',
@@ -24,8 +30,10 @@ export const editCatalog=Object.entries(definitions).map(([name,[label,propertie
 }));
 function valid(s,v){
   if(s.enum)return s.enum.includes(v);
-  if(s.type==='integer')return Number.isSafeInteger(v)&&v>=1&&v<=s.maximum;
-  if(s.type==='array')return Array.isArray(v)&&v.length>=1&&v.length<=s.maxItems&&v.every(x=>valid(text,x));
+  if(s.type==='integer')return Number.isSafeInteger(v)&&v>=s.minimum&&v<=s.maximum;
+  if(s.type==='array')return Array.isArray(v)&&v.length>=s.minItems&&v.length<=s.maxItems&&v.every(x=>valid(s.items,x));
+  if(s.type==='object')return v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===s.required.length&&
+    s.required.every(k=>Object.hasOwn(v,k)&&valid(s.properties[k],v[k]));
   return typeof v==='string'&&!!v.trim()&&v.length<=s.maxLength&&!/[\u202a-\u202e\u2066-\u2069]/.test(v)&&(!s.pattern||new RegExp(s.pattern).test(v));
 }
 const drafts=new Map();
@@ -45,6 +53,29 @@ function plan(data,id,name,a,key){
   const coach={coachId:id,coachName:manager.name};
   const now=new Date().toISOString();
   switch(name){
+    case 'prepare_personal_workout':{
+      const target=unique(users.filter(u=>u.role==='TRAINEE'&&u.id===a.member_id));
+      if(!target||!target.name||a.workouts.length!==a.sessions_per_week)return null;
+      const plans=data.workoutPlans??=[];
+      const previous=plans.filter(p=>p.traineeId===target.id&&!p.sessionId&&!p.libraryEntry);
+      if(previous.length>1)return null;
+      const current=previous[0];
+      if(current){
+        current.libraryEntry=true;
+        current.libraryCreatedAt=now;
+      }
+      const exercises=a.workouts.flatMap((day,i)=>day.exercises.map((e,j)=>({
+        id:key+'-'+i+'-'+j,name:e.name,sets:e.sets,reps:e.reps,dayNumber:i+1,
+        category:'כללי',muscleGroup:'FUNCTIONAL',restDuration:e.rest_seconds+' שניות',
+        workingValues:{weightKg:'',restSeconds:String(e.rest_seconds),revision:0}
+      })));
+      plans.unshift({id:key,...coach,traineeId:target.id,title:a.title,goal:a.goal,weeks:a.weeks,
+        trainingDaysPerWeek:a.sessions_per_week,dayLabels:a.workouts.map(day=>day.title),exercises,
+        exerciseCount:exercises.length,mode:'LINEAR',effortMetric:'REPS',lastUpdated:today(),
+        status:'APPROVED_ASSIGNED',libraryEntry:false});
+      return {summary:'שיוך תוכנית אישית ל־'+target.name+(current?
+        ' · התוכנית הקודמת ״'+(current.title||'ללא כותרת')+'״ תישמר בספרייה ותוחלף בתוכנית זו.':'')};
+    }
     case 'prepare_booking':{
       const input={action:a.action,kind:gym?'OPEN_GYM':'SESSION',date:a.date,sessionId:row.id,operationId:key,
         expectedOperationId:row.bookingOperations?.filter(op=>op.actorId===member.id).at(-1)?.id,
@@ -102,7 +133,9 @@ export function prepareEdit(state,ctx,channel,name,args){
   if(!result)return null;
   drafts.set(key,{club,id,origin,channel,name,args:structuredClone(args),grant:durable.grant_id,
     summary:result.summary,revision:state.revision,until:Date.now()+300000});
-  return {status:'PENDING_MANAGER_APPROVAL',reviewUrl:origin+'/?connect=agent&remote='+channel+'&review='+key};
+  const reviewUrl=origin+'/?connect=agent&remote='+channel+'&review='+key;
+  return {status:'PENDING_MANAGER_APPROVAL',reviewUrl,...(name==='prepare_personal_workout'?
+    {draft_id:key,approval_url:reviewUrl}:{})};
 }
 
 export async function reviewEdit(ctx,channel,agent,body,who){

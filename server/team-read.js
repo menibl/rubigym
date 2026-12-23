@@ -28,7 +28,7 @@ function schema(name){
 }
 const text=v=>typeof v==='string'?v.slice(0,120):null;
 const dateOk=d=>typeof d==='string'&&/^\d{4}-\d\d-\d\d$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().startsWith(d);
-export function project(data,profile,id,name,args){
+export function project(data,profile,id,name,args,editing=false){
   if(!Object.hasOwn(profiles,profile)||!profiles[profile].includes(name)||!args||typeof args!=='object'||Array.isArray(args))return null;
   const {properties,required}=schema(name);
   if(Object.keys(args).some(k=>!Object.hasOwn(properties,k))||required.some(k=>!Object.hasOwn(args,k)))return null;
@@ -36,7 +36,7 @@ export function project(data,profile,id,name,args){
   if(!users.some(u=>u.id===id&&u.role===profile.toUpperCase()))return null;
   const members=users.filter(u=>u.role==='TRAINEE');
   if(name==='read_my_programs'){
-    return {plans:(data.workoutPlans||[]).filter(p=>p.traineeId===id&&p.status==='APPROVED_ASSIGNED')
+    return {plans:(data.workoutPlans||[]).filter(p=>p.traineeId===id&&!p.libraryEntry&&p.status==='APPROVED_ASSIGNED')
       .map(p=>({title:text(p.title),exercises:p.exercises.map(e=>({name:text(e.name),sets:Number.isInteger(e.sets)?e.sets:null,reps:text(e.reps)}))}))};
   }
   if(name==='read_members'||name==='read_family'){
@@ -51,6 +51,7 @@ export function project(data,profile,id,name,args){
         .map(u=>({name:text(u.name),payer:u.isFamilyPayer===true})):[]};
     }
     return {total:found.length,members:found.slice(offset,offset+30).map(u=>({name:text(u.name),
+      ...(editing&&profile==='manager'&&args.name&&found.length===1?{member_id:u.id}:{}),
       primary:text(u.membershipType),secondary:(u.secondaryMemberships||[]).map(text),
       status:text(u.membershipStatus),expiry:dateOk(u.membershipExpiry)?u.membershipExpiry:null,exclusive:u.membershipExpiryExclusive===true}))};
   }
@@ -116,7 +117,7 @@ export async function teamRead(request,env,identity){
     const state=await env.STATE_STORE.getClubState(club);
     if(editing && editCatalog.some(t=>t.name===name))
       return prepareEdit(state,ctx,channel,name,args);
-    return project(state.payload,profile,ctx.BALY_CONNECT_TRAINEE_ID,name,args);
+    return project(state.payload,profile,ctx.BALY_CONNECT_TRAINEE_ID,name,args,editing);
   }};
   const ctx={
     team,remotePrefix:prefix,STATE_STORE:env.STATE_STORE,CLUB_ID:club,traceReason:env.agentTrace,

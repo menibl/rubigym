@@ -520,6 +520,8 @@ export interface Exercise {
 }
 
 export interface WorkoutPlan {
+  goal?: string;
+  weeks?: number;
   id: string;
   traineeId: string;
   title?: string;

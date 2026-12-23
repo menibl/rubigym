@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {prepareEdit,reviewEdit} from './manager-edit.js';
+import {project} from './team-read.js';
 import {changeCalendarBooking} from '../shared/calendar-booking.js';
 
 const channel='preview-manager-edit-dot';
@@ -29,12 +30,49 @@ function fixture(){
     const draft=prepareEdit(state,ctx,channel,'prepare_'+name,args);
     assert.ok(draft);
     const review=new URL(draft.reviewUrl).searchParams.get('review');
+    if(name==='personal_workout'){
+      assert.equal(draft.draft_id,review);
+      assert.equal(draft.approval_url,draft.reviewUrl);
+    }
     const request=(action,confirm)=>reviewEdit(ctx,channel,'dot',{action,userId:'boss',review,confirm},who);
-    const {confirm}=await (await request('inspectEdit')).json();
+    const {confirm,details}=await (await request('inspectEdit')).json();
+    assert.deepEqual(details,args);
     return ()=>request('applyEdit',confirm);
   }
   return {state,prepare,store,ctx};
 }
+
+test('personal program: exact manager lookup, private preview and one-time assignment',async()=>{
+  const {state,ctx,prepare}=fixture();
+  const data=state.payload;
+  const lookup=(editing,name)=>project(data,'manager','boss','read_members',name?{name}:{},editing);
+  assert.equal(lookup(false,'Alex').members[0].member_id,undefined);
+  assert.equal(lookup(true).members[0].member_id,undefined);
+  const member_id=lookup(true,'Alex').members[0].member_id;
+  assert.equal(member_id,'member');
+  const exercise={name:'fixture',sets:3,reps:'8-10',rest_seconds:60};
+  const day={title:'day one',exercises:[exercise]};
+  const args={member_id,title:'demo',goal:'example',weeks:6,sessions_per_week:2,workouts:[day,{...day,title:'day two'}]};
+  const draft=fields=>prepareEdit(state,ctx,channel,'prepare_personal_workout',{...args,...fields});
+  for(const invalid of [{member_id:'boss'},{member_id:'unknown'},{weeks:0},{sessions_per_week:1},
+    {workouts:[day,{...day,exercises:[{...exercise,price:1}]}]},{approve:true}])assert.equal(draft(invalid),null);
+  data.workoutPlans=[{id:'old',traineeId:member_id,title:'previous',status:'APPROVED_ASSIGNED',exercises:[]}];
+  const before=structuredClone(data);
+  const apply=await prepare('personal_workout',args);
+  assert.deepEqual(state.payload,before);
+  assert.equal((await apply()).status,200);
+  assert.equal((await apply()).status,403);
+  const [active,saved]=state.payload.workoutPlans;
+  assert.equal(active.traineeId,member_id);
+  assert.equal(active.weeks,6);
+  assert.equal(active.exercises[1].dayNumber,2);
+  assert.equal(active.exercises[1].workingValues.restSeconds,'60');
+  assert.equal(saved.id,'old');
+  assert.equal(saved.libraryEntry,true);
+  assert.equal(project(state.payload,'trainee',member_id,'read_my_programs',{}).plans.length,1);
+  data.users.push({...data.users[1],id:'second'});
+  assert.equal(lookup(true,'Alex').members[0].member_id,undefined);
+});
 
 test('manager booking and cancellation use existing Open Gym ledger entrypoint',async()=>{
   const {state,prepare}=fixture();
