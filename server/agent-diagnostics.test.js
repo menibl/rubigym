@@ -5,6 +5,32 @@ import {agentDiagnostics} from './agent-diagnostics.js';
 import {remoteAgents} from './remote-agents.js';
 
 const origin='https://example.invalid';
+
+test('Grok refresh traces are classified without request data or credentials',async()=>{
+  for(const [fields,reason] of [
+    [{},'refresh_ok'],[{client_id:'PRIVATE'},'refresh_client'],[{refresh_token:'PRIVATE'},'refresh_format'],
+    [{resource:'PRIVATE'},'refresh_resource'],[{scope:'PRIVATE'},'refresh_scope'],[{},'refresh_rejected']
+  ]){
+    const out=new EventEmitter(),logs=[];
+    const path='/agents/grok/connect/token?test=PRIVATE';
+    const agentTrace=agentDiagnostics(path,out,(...args)=>logs.push(args.join(' ')));
+    const token='PRIVATE'.padEnd(43,'x');
+    const body=new URLSearchParams({client_id:'baly-grok-auto',grant_type:'refresh_token',refresh_token:token,...fields});
+    const response=await remoteAgents(new Request(origin+path,{method:'POST',body}),{
+      ...env,agentTrace,STATE_STORE:{agents:{issue:async()=>reason==='refresh_rejected'?null:{access_token:'PRIVATE'}}}
+    });
+    out.headersSent=true;out.statusCode=response.status;out.emit('finish');
+    assert.equal(response.status,reason==='refresh_ok'?200:400);
+    assert.match(logs[1],new RegExp('grok_token finished .* refresh '+reason+'$'));
+    assert.doesNotMatch(logs.join(' '),/PRIVATE|https:|baly-grok|token\?/);
+  }
+  const out=new EventEmitter(),logs=[];
+  const trace=agentDiagnostics('/agents/preview-manager-edit-grok/connect/token',out,(...args)=>logs.push(args.join(' ')));
+  trace('refresh_request');trace('PRIVATE');
+  out.headersSent=true;out.statusCode=500;out.emit('finish');
+  assert.match(logs[1],/grok_staff_token finished 500 .* refresh refresh_server_error$/);
+  assert.doesNotMatch(logs.join(' '),/PRIVATE|manager/);
+});
 const env={BALY_REMOTE_PILOT_ORIGIN:origin,BALY_SHARED_READ_ENABLED:'true',
   BALY_CONNECT_ONE:'true',BALY_CONNECT_TWO:'true',STATE_STORE:{agents:{}}};
 

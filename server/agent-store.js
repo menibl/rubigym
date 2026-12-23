@@ -17,6 +17,20 @@ CREATE TABLE IF NOT EXISTS baly_used_refresh (
 CREATE INDEX IF NOT EXISTS baly_used_grant ON baly_used_refresh(grant_id);
 CREATE INDEX IF NOT EXISTS baly_expiry ON baly_agent_grants(expires);`;
 
+// Run after taking the club-state lock, so revocation while waiting for
+// another writer cannot leave a stale approval usable.
+export async function lockManagerApproval(db,club,approval){
+  const {id,grantId,namespace,clientId,session,until}=approval;
+  const result=await db.query(`SELECT 1 FROM baly_agent_grants g
+    JOIN auth_accounts a USING(club_id,user_id)
+    JOIN auth_sessions s USING(club_id,user_id)
+    WHERE g.club_id=$1 AND g.user_id=$2 AND g.grant_id=$3 AND g.origin=$4 AND g.client_id=$5
+      AND s.token_hash=$6 AND a.role='MANAGER' AND s.expires_at>clock_timestamp()
+      AND g.expires>clock_timestamp() AND to_timestamp($7::double precision/1000)>clock_timestamp()
+    FOR SHARE OF g,a,s`,[club,id,grantId,namespace,clientId,session,until]);
+  return result.rowCount===1;
+}
+
 export function agentStore(pool,role='TRAINEE'){
   if(!['TRAINEE','MANAGER','COACH','CALENDAR_VIEWER'].includes(role))throw Error('Invalid grant role');
   const scope=role==='TRAINEE'?'baly.read baly.book':'baly.'+role.toLowerCase()+'.read';

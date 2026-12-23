@@ -1,7 +1,7 @@
 import pg from 'pg';
 import {changedAccountUsers,persistAccountIdentity} from './account-identity-sync.js';
 import {accountLoginContacts} from './calendar-viewer.js';
-import {agentSchema,agentStore} from './agent-store.js';
+import {agentSchema,agentStore,lockManagerApproval} from './agent-store.js';
 import {createPostgresPoolLifecycle} from './postgres-pool-lifecycle.js';
 import { deleteClubUser, removeDeletedUserData } from '../shared/user-deletion.js';
 import { validateUsernameChange } from '../shared/username-change.js';
@@ -231,8 +231,8 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
       if (!grant?.link || !grant.agent || !grant.live()) return {rejected:true};
       return commitCalendarBooking(pool, clubId, actorId, input, writeBookingState, expectedRevision, grant);
     },
-    async changeCalendarBooking(clubId, actorId, input, expectedRevision) {
-      return commitCalendarBooking(pool, clubId, actorId, input, writeBookingState, expectedRevision);
+    async changeCalendarBooking(clubId, actorId, input, expectedRevision, managerApproval) {
+      return commitCalendarBooking(pool, clubId, actorId, input, writeBookingState, expectedRevision, undefined, managerApproval);
     },
     async getCalendarSnapshot(clubId, sinceRevision) {
       const result = await pool.query(`SELECT state.revision,
@@ -332,11 +332,15 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
       const { booking_rows, ...envelope } = state;
       return { ...envelope, payload: hydrateBookingLedger(hydrateFamilyTransferAudit(state.payload, audit.rows.map(row => row.record)), booking_rows || []) };
     },
-    async putClubState(clubId, payload, expectedRevision, {syncAccountIdentities=false, ...bookingOptions}={}) {
+    async putClubState(clubId, payload, expectedRevision, {syncAccountIdentities=false, managerApproval, ...bookingOptions}={}) {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
         const current = await client.query('SELECT revision, payload FROM club_state WHERE club_id=$1 FOR UPDATE', [clubId]);
+        if(managerApproval&&!await lockManagerApproval(client,clubId,managerApproval)){
+          await client.query('ROLLBACK');
+          return {conflict:true};
+        }
         const revision = Number(current.rows[0]?.revision || 0);
         if (expectedRevision !== undefined && revision !== Number(expectedRevision)) {
           await client.query('ROLLBACK');

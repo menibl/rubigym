@@ -118,10 +118,13 @@ export async function reviewEdit(ctx,channel,agent,body,who){
   if(grant?.grant_id!==d.grant||grant.role!=='MANAGER'||grant.client_id!=='baly-'+channel||
     grant.user_id!==id||d.until<=Date.now()||drafts.get(key)!==d)return deny();
   if(body.action==='inspectEdit'){
+    if(d.session&&d.session!==who.session.tokenHash)return deny();
+    d.session=who.session.tokenHash;
     d.confirm??=randomUUID();
     return json({label:definitions[d.name][0],details:d.args,summary:d.summary,confirm:d.confirm});
   }
-  if(body.action!=='applyEdit'||!d.confirm||body.confirm!==d.confirm)return deny();
+  if(body.action!=='applyEdit'||!d.confirm||body.confirm!==d.confirm||d.session!==who.session.tokenHash)return deny();
+  const managerApproval={id,grantId:d.grant,namespace,clientId:grant.client_id,session:d.session,until:d.until};
   drafts.delete(key);
   const state=await store.getClubState(club);
   if(state.revision!==d.revision)return deny();
@@ -129,9 +132,9 @@ export async function reviewEdit(ctx,channel,agent,body,who){
   const change=plan(data,id,d.name,d.args,key);
   if(!change||change.summary!==d.summary)return deny();
   if(change.booking){
-    const result=await store.changeCalendarBooking(club,change.actor,change.booking,d.revision);
+    const result=await store.changeCalendarBooking(club,change.actor,change.booking,d.revision,managerApproval);
     return result?.receipt?json({saved:true,status:result.receipt.status}):deny();
   }
-  const result=await store.putClubState(club,data,d.revision);
+  const result=await store.putClubState(club,data,d.revision,{managerApproval});
   return result?.conflict===false?json({saved:true}):deny();
 }
