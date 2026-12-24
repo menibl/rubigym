@@ -15,6 +15,7 @@ export function createConnectionRecovery(deps:Dependencies){
   let snapshot:RecoverySnapshot={update:false,problem:false,probe:'idle',blocked:false},writes=0;
   const listeners=new Set<()=>void>();
   const failures={state:0,calendar:0};
+  const unavailable=new Set<string>();
   let offered='',muted=false;
   const releaseKey='baly-dismissed-release';
   const publish=(patch:Partial<RecoverySnapshot>)=>{snapshot={...snapshot,...patch};listeners.forEach(listener=>listener());};
@@ -41,11 +42,26 @@ export function createConnectionRecovery(deps:Dependencies){
       const mutation=!['GET','HEAD','OPTIONS'].includes(method);
       if(mutation)writes++;
       const background=method==='GET'?poll:undefined;
+      const url=typeof input==='string' ? input:input instanceof URL ? input.href:input.url;
+      const path=url.split(/[?#]/,1)[0];
+      const read=['/api/bootstrap','/api/auth/session','/api/state','/api/bookings/calendar-view','/api/push/public-key'].find(p=>path.endsWith(p));
+      const channel=background==='calendar'?'calendar':read==='/api/state'?'state':read || 'other';
       try{
-        const response=await deps.fetch(input,init);
+        let response:Response;
+        try{response=await deps.fetch(input,init);}
+        catch(error){
+          if(method!=='GET'||!read||background||!(error instanceof TypeError)||!deps.online()||init?.signal?.aborted)throw error;
+          await new Promise(resolve=>setTimeout(resolve,600));
+          if(init?.signal?.aborted)throw new DOMException('Aborted','AbortError');
+          response=await deps.fetch(input,init);
+        }
+        if(response.ok&&method==='GET'&&unavailable.delete(channel)&&!unavailable.size&&failures.state<3&&failures.calendar<3){
+          muted=false;
+          publish({delayed:false});
+        }
         if(background&&response.ok){
           failures[background]=0;
-          if(failures.state<3&&failures.calendar<3){
+          if(!unavailable.size&&failures.state<3&&failures.calendar<3){
             muted=false;
             if(snapshot.delayed)publish({delayed:false});
           }
@@ -54,17 +70,19 @@ export function createConnectionRecovery(deps:Dependencies){
       }
       catch(error){
         if(init?.signal?.aborted || (error instanceof Error && error.name==='AbortError'))throw error;
-        const url=typeof input==='string' ? input:input instanceof URL ? input.href:input.url;
         const diagnostic:RecoveryDiagnostic={time:new Date().toISOString(),operation:operation(url),method,
           release:deps.release(),browser:deps.browser(),online:deps.online(),kind:deps.online() ? 'CONNECTION_FAILED':'OFFLINE'};
         if(background){
           if(++failures[background]===3&&!muted&&!snapshot.delayed)publish({delayed:true});
-        }else publish({problem:true,diagnostic,probe:'idle'});
+        }else if(!mutation){
+          unavailable.add(channel);
+          if(!muted)publish(snapshot.problem?{delayed:true}:{delayed:true,diagnostic});
+        }else if(!path.endsWith('/api/push/subscriptions'))publish({problem:true,diagnostic,probe:'idle'});
         try{deps.report(diagnostic);}catch{/* Diagnostics must never replay or mask a failed request. */}
         // A failed mutation might have reached the server. Never replay it.
         const message=mutation
           ? 'החיבור נקטע ולא התקבלה תשובה. ייתכן שהפעולה נקלטה; היא לא נשלחה שוב אוטומטית. בדקו את המצב לפני ניסיון נוסף.'
-          : 'לא התקבלה תשובה מהאתר. בדקו את החיבור; אפשר להשתמש בבדיקת החיבור המוצגת במסך.';
+          : 'לא התקבלה תשובה מהאתר. בדקו את החיבור ונסו שוב.';
         // Existing read/verify-only approval retries classify network failures by
         // type. Preserve that contract, without introducing any mutation retry.
         const friendly=error instanceof TypeError ? new TypeError(message):new Error(message);
