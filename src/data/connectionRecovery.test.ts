@@ -132,3 +132,17 @@ test('same update stays dismissed but new versions are offered',()=>{
   assert.equal(r.getSnapshot().update,false);
   r.offerUpdate('b.js');assert.equal(r.getSnapshot().update,true);
 });
+test('startup retries only safe reads; a recovered connection clears the compact status',async()=>{
+  let attempts=0;
+  const f=fixture(async()=>{if(++attempts<3)throw new TypeError();return Response.json({});});
+  await assert.rejects(f.recovery.fetch('/api/bootstrap'));
+  assert.equal(attempts,2);
+  assert.equal(f.recovery.getSnapshot().problem,false);
+  assert.equal(f.recovery.getSnapshot().delayed,true);
+  await f.recovery.fetch('/api/bootstrap');
+  assert.equal(f.recovery.getSnapshot().delayed,false);
+  const push=fixture(async()=>{throw new TypeError();});
+  await assert.rejects(push.recovery.fetch('/api/push/subscriptions',{method:'POST'}));
+  assert.equal(push.calls.length,1);
+  assert.equal(push.recovery.getSnapshot().problem,false);
+});
