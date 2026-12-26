@@ -4,6 +4,7 @@
  */
 
 import React, { useRef, useState } from 'react';
+import { MembershipDates } from './TraineeMembershipStatus';
 import { ConnectAccess } from './ConnectAccess';
 import { UnpaidTraineesList } from './UnpaidTraineesList';
 import { TrainingCategoryBoard } from './TrainingCategoryBoard';
@@ -1530,7 +1531,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             <TraineePaymentSummary user={u} payments={payments} discounts={discountCodes} plans={settings.membershipPlans || DEFAULT_MEMBERSHIP_PLAN_CONFIGS} />
                           </div>
                         </td>
-                        <td data-label="תוקף מנוי" className="p-3 text-slate-500 font-mono">{u.membershipExpiry || 'לא הוגדר'}</td>
+                        <td data-label="תוקף מנוי" className="p-3 text-slate-500"><MembershipDates user={u}/></td>
                         <td data-label="פעולות ניהול" className="p-3 text-left">
                           <div className="flex flex-col gap-1 items-end">
                             <button type="button" className="w-full rounded-xl bg-amber-400 px-3 py-3 font-bold text-black" onClick={() => setEditingTraineeId(u.id)}>עריכת פרטים, שם משתמש ושיוך למשפחה</button>
