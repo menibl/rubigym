@@ -95,6 +95,14 @@ CREATE TABLE IF NOT EXISTS landing_media (
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (club_id, slot)
 );
+ALTER TABLE landing_media ADD COLUMN IF NOT EXISTS framing jsonb;
+DO $media$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='landing_media'::regclass AND conname='landing_media_slot_check') THEN
+    ALTER TABLE landing_media DROP CONSTRAINT landing_media_slot_check,
+      ADD CONSTRAINT landing_media_device_slot_check CHECK (slot IN ('hero','coaching','heroMobile','coachingMobile'));
+  END IF;
+END $media$;
 CREATE TABLE IF NOT EXISTS family_split_checkouts (
   club_id text NOT NULL,
   payer_id text NOT NULL,

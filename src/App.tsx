@@ -770,6 +770,7 @@ export default function App() {
         plans={plans}
         heroImageUrl={publicLandingConfig.images.hero}
         coachingImageUrl={publicLandingConfig.images.coaching}
+        media={publicLandingConfig.images}
         businessDetails={publicLandingConfig.businessDetails}
         onLogin={() => openAppScreen('login')}
         onRegister={plan => openAppScreen('register', plan)}

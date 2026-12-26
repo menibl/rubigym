@@ -17,6 +17,8 @@ import {
   UsersRound
 } from 'lucide-react';
 import clubHero from '../assets/baly-club-hero.png';
+import { frameStyle } from './frameStyle';
+import type { PublicLandingConfig } from '../data/publicLanding';
 import personalCoaching from '../assets/baly-personal-coaching.png';
 import { MembershipPlanConfig, MembershipType, SystemSettings } from '../types';
 import { RubisLogo } from './RubisLogo';
@@ -25,6 +27,7 @@ import { CookieConsentBanner, LegalLinks } from './LegalCenter';
 interface PublicLandingPageProps {
   plans: MembershipPlanConfig[];
   heroImageUrl?: string | null;
+  media?: PublicLandingConfig['images'];
   coachingImageUrl?: string | null;
   businessDetails?: SystemSettings['businessDetails'];
   onLogin: () => void;
@@ -45,7 +48,16 @@ const planIcons: Partial<Record<MembershipType, React.ReactNode>> = {
   [MembershipType.YOUTH_TWICE_WEEKLY]: <Sparkles size={24} />
 };
 
-export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ plans, heroImageUrl, coachingImageUrl, businessDetails, onLogin, onRegister }) => {
+export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ plans, heroImageUrl, coachingImageUrl, media, businessDetails, onLogin, onRegister }) => {
+  const [mobile,setMobile]=React.useState(()=>typeof matchMedia==='function'&&matchMedia('(max-width: 640px)').matches);
+  React.useEffect(()=>{
+    const query=matchMedia('(max-width: 640px)');
+    const update=()=>setMobile(query.matches);
+    query.addEventListener('change',update);
+    return ()=>query.removeEventListener('change',update);
+  },[]);
+  const hero=mobile&&media?.heroMobile?'heroMobile':'hero';
+  const coach=mobile&&media?.coachingMobile?'coachingMobile':'coaching';
   const businessPhone = businessDetails?.phone || '054-6995885';
   const internationalPhone = businessPhone.replace(/\D/g, '').replace(/^0/, '972');
   const preferredPlans = featuredPlanOrder
@@ -80,7 +92,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ plans, her
       </header>
 
       <section className="landing-hero" id="top">
-        <img src={heroImageUrl || clubHero} alt="תמונת אווירה של אימון קבוצתי בסטודיו כושר בוטיק" />
+        <img style={frameStyle(media?.frames?.[hero])} src={media?.[hero] || heroImageUrl || clubHero} alt="תמונת פתיחה של המועדון" />
         <div className="landing-hero-shade" />
         <div className="landing-hero-content">
           <div className="landing-eyebrow"><MapPin size={16} /> מושב שילת · מועדון כושר בוטיק</div>
@@ -143,7 +155,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ plans, her
 
       <section className="landing-rubi landing-section" id="rubi">
         <div className="landing-rubi-image">
-          <img src={coachingImageUrl || personalCoaching} alt="תמונת אווירה המדגימה ליווי אישי ותיקון טכניקה באימון" loading="lazy" />
+          <img style={frameStyle(media?.frames?.[coach])} src={media?.[coach] || coachingImageUrl || personalCoaching} alt="ליווי אישי במועדון" loading="lazy" />
           <span>תמונת אווירה · ליווי אישי במועדון</span>
         </div>
         <div className="landing-rubi-copy">

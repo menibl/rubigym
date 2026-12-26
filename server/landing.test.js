@@ -97,4 +97,25 @@ test('a manager can replace and reset each landing image slot', async () => {
   }), managerEnv);
   assert.equal(resetResponse.status, 200);
   assert.deepEqual(saved[1], { clubId: 'baly-wellness', slot: 'coaching', deleted: true });
+  for(const slot of ['heroMobile','coachingMobile','hero','coaching']){
+    const data=new Map();
+    const scoped={...managerEnv,STATE_STORE:{...managerStore,
+      async putLandingMedia(_,key,mime_type,body,framing){
+        data.set(key,{slot:key,mime_type,body,framing,updated_at:updatedAt});
+        return {size:body.length,updated_at:updatedAt};
+      },
+      async listLandingMedia(){return [...data.values()];},
+      async getLandingMedia(_,key){return data.get(key);}
+    }};
+    const upload=zoom=>worker.fetch(new Request('https://app.example.com/api/landing-media/'+slot+'?fit=contain&x=20&y=75&zoom='+zoom,{
+      method:'PUT',headers,body:Buffer.from([4,5,6])
+    }),scoped);
+    assert.equal((await upload(4)).status,400);
+    assert.equal(data.size,0);
+    assert.equal((await upload(1.2)).status,200);
+    const config=await (await worker.fetch(new Request('https://join.example.com/api/public/landing'),scoped)).json();
+    assert.deepEqual(config.images.frames[slot],{fit:'contain',x:20,y:75,zoom:1.2});
+    assert.equal((await worker.fetch(new Request('https://join.example.com'+config.images[slot]),scoped)).status,200);
+    if(slot.endsWith('Mobile'))assert.equal(config.images[slot.replace('Mobile','')],null);
+  }
 });

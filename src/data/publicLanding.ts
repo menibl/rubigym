@@ -11,10 +11,19 @@ export type PublicLandingConfig = {
   images: {
     hero: string | null;
     coaching: string | null;
+    heroMobile?: string | null;
+    coachingMobile?: string | null;
+    frames?: Partial<Record<LandingImageSlot,Frame>>;
   };
 };
 
-export type LandingImageSlot = 'hero' | 'coaching';
+export type LandingImageSlot = 'hero' | 'coaching' | 'heroMobile' | 'coachingMobile';
+export type Frame={fit:'cover'|'contain';x:number;y:number;zoom:number};
+const demoKey='baly-demo-frames-v1';
+function demoImages():PublicLandingConfig['images'] {
+  try{return JSON.parse(localStorage.getItem(demoKey)||'null')||{hero:null,coaching:null};}
+  catch{return {hero:null,coaching:null};}
+}
 
 const apiBase = () => (import.meta.env.VITE_API_URL || import.meta.env.VITE_AI_API_URL || import.meta.env.VITE_PAYMENT_API_URL || '').replace(/\/$/, '');
 
@@ -32,7 +41,7 @@ const localConfig = (): PublicLandingConfig => {
     landingUrl: surface === 'landing' ? window.location.href : '',
     plans: [],
     businessDetails: { legalName: 'BALY WELLNESS', managerName: 'רובי באלי', phone: '054-6995885', address: 'מושב שילת' },
-    images: { hero: null, coaching: null }
+    images: isPagesDemoMode()?demoImages():{ hero: null, coaching: null }
   };
 };
 
@@ -57,8 +66,20 @@ export const getPublicLandingConfig = async (): Promise<PublicLandingConfig> => 
   }
 };
 
-export const uploadLandingImage = async (slot: LandingImageSlot, image: Blob) => {
-  const response = await fetch(`${apiBase()}/api/landing-media/${slot}`, {
+export const uploadLandingImage = async (slot: LandingImageSlot, image: Blob, frame:Frame) => {
+  if(isPagesDemoMode()){
+    const src=await new Promise<string>((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onload=()=>resolve(String(reader.result));
+      reader.onerror=()=>reject(new Error('שגיאה בקריאת קובץ'));
+      reader.readAsDataURL(image);
+    });
+    const images=demoImages();
+    localStorage.setItem(demoKey,JSON.stringify({...images,[slot]:src,frames:{...images.frames,[slot]:frame}}));
+    return;
+  }
+  const params=new URLSearchParams({fit:frame.fit,x:String(frame.x),y:String(frame.y),zoom:String(frame.zoom)});
+  const response = await fetch(`${apiBase()}/api/landing-media/${slot}?${params}`, {
     method: 'PUT',
     credentials: 'include',
     headers: { 'Content-Type': image.type },
@@ -68,6 +89,13 @@ export const uploadLandingImage = async (slot: LandingImageSlot, image: Blob) =>
 };
 
 export const resetLandingImage = async (slot: LandingImageSlot) => {
+  if(isPagesDemoMode()){
+    const images=demoImages();
+    images[slot]=null;
+    if(images.frames)delete images.frames[slot];
+    localStorage.setItem(demoKey,JSON.stringify(images));
+    return;
+  }
   const response = await fetch(`${apiBase()}/api/landing-media/${slot}`, {
     method: 'DELETE',
     credentials: 'include'
