@@ -429,7 +429,7 @@ const smsFailureResponse = (error, headers) => {
   return null;
 };
 
-const landingMediaSlots = new Set(['hero', 'coaching']);
+const landingMediaSlots = new Set(['hero', 'coaching','heroMobile','coachingMobile']);
 const landingImageMimeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const maxLandingImageBytes = 800_000;
 
@@ -488,7 +488,10 @@ const publicLandingPayload = async (request, env, url, clubId, settingsOverride)
     },
     images: {
       hero: imageUrl('hero'),
-      coaching: imageUrl('coaching')
+      coaching: imageUrl('coaching'),
+      heroMobile: imageUrl('heroMobile'),
+      coachingMobile: imageUrl('coachingMobile'),
+      frames: Object.fromEntries(media.filter(m=>m.framing).map(m=>[m.slot,m.framing]))
     }
   };
 };
@@ -2051,7 +2054,7 @@ const handleApi = async (request, env, url) => {
       });
     }
 
-    const publicLandingMediaMatch = url.pathname.match(/^\/api\/public\/landing-media\/(hero|coaching)$/);
+    const publicLandingMediaMatch = url.pathname.match(/^\/api\/public\/landing-media\/((?:hero|coaching)(?:Mobile)?)$/);
     if (publicLandingMediaMatch && request.method === 'GET') {
       const media = env.STATE_STORE?.getLandingMedia
         ? await env.STATE_STORE.getLandingMedia(clubId, publicLandingMediaMatch[1])
@@ -2068,7 +2071,7 @@ const handleApi = async (request, env, url) => {
       });
     }
 
-    const landingMediaMatch = url.pathname.match(/^\/api\/landing-media\/(hero|coaching)$/);
+    const landingMediaMatch = url.pathname.match(/^\/api\/landing-media\/((?:hero|coaching)(?:Mobile)?)$/);
     if (landingMediaMatch && request.method === 'PUT') {
       const identity = await getIdentity();
       if (!identity || identity.account.role !== 'MANAGER') return json({ message: 'Unauthorized' }, 401, headers);
@@ -2082,7 +2085,16 @@ const handleApi = async (request, env, url) => {
       if (!body.length || body.length > maxLandingImageBytes) {
         return json({ message: 'התמונה גדולה מדי. הגודל המרבי לאחר כיווץ הוא 800KB.' }, 413, headers);
       }
-      const saved = await env.STATE_STORE.putLandingMedia(identity.session.club_id, slot, mimeType, body);
+      const params=url.searchParams;
+      let framing=null;
+      if(params.has('fit')){
+        const fit=params.get('fit');
+        const [x,y,zoom]=['x','y','zoom'].map(key=>Number(params.get(key)||NaN));
+        if(!['cover','contain'].includes(fit)||![x,y,zoom].every(Number.isFinite)||x<0||x>100||y<0||y>100||zoom<1||zoom>3)
+          return json({message:'Invalid framing'},400,headers);
+        framing={fit,x,y,zoom};
+      }
+      const saved = await env.STATE_STORE.putLandingMedia(identity.session.club_id, slot, mimeType, body, framing);
       return json({ ok: true, slot, size: Number(saved.size), updatedAt: saved.updated_at }, 200, headers);
     }
 
