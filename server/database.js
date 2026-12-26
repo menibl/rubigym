@@ -200,6 +200,14 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
       updated_at timestamptz NOT NULL DEFAULT now(),
       PRIMARY KEY (club_id, slot)
     );
+    ALTER TABLE landing_media ADD COLUMN IF NOT EXISTS framing jsonb;
+    DO $media$
+    BEGIN
+      IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='landing_media'::regclass AND conname='landing_media_slot_check') THEN
+        ALTER TABLE landing_media DROP CONSTRAINT landing_media_slot_check,
+          ADD CONSTRAINT landing_media_device_slot_check CHECK (slot IN ('hero','coaching','heroMobile','coachingMobile'));
+      END IF;
+    END $media$;
     CREATE TABLE IF NOT EXISTS family_split_checkouts (
       club_id text NOT NULL, payer_id text NOT NULL, revision bigint NOT NULL DEFAULT 1,
       payload jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (club_id,payer_id)
@@ -415,16 +423,16 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
     },
     async listLandingMedia(clubId) {
       const result = await pool.query(
-        'SELECT slot, mime_type, octet_length(body) AS size, updated_at FROM landing_media WHERE club_id=$1',
+        'SELECT slot, framing, mime_type, octet_length(body) AS size, updated_at FROM landing_media WHERE club_id=$1',
         [clubId]
       );
       return result.rows;
     },
-    async putLandingMedia(clubId, slot, mimeType, body) {
-      const result = await pool.query(`INSERT INTO landing_media (club_id,slot,mime_type,body)
-        VALUES ($1,$2,$3,$4)
-        ON CONFLICT (club_id,slot) DO UPDATE SET mime_type=EXCLUDED.mime_type,body=EXCLUDED.body,updated_at=now()
-        RETURNING mime_type,octet_length(body) AS size,updated_at`, [clubId, slot, mimeType, body]);
+    async putLandingMedia(clubId, slot, mimeType, body, framing = null) {
+      const result = await pool.query(`INSERT INTO landing_media (club_id,slot,mime_type,body,framing)
+        VALUES ($1,$2,$3,$4,$5)
+        ON CONFLICT (club_id,slot) DO UPDATE SET mime_type=EXCLUDED.mime_type,body=EXCLUDED.body,framing=EXCLUDED.framing,updated_at=now()
+        RETURNING mime_type,octet_length(body) AS size,updated_at`, [clubId, slot, mimeType, body, framing]);
       return result.rows[0];
     },
     async deleteLandingMedia(clubId, slot) {
