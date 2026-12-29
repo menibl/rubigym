@@ -11,7 +11,7 @@ export function membershipStatusLabel(user: User, today = clubDate()) {
   const recurring = user.recurringMemberships?.[user.membershipType];
   if (recurring?.status === 'PAYMENT_FAILED') return 'המסלול הראשי הושהה — כשל חיוב מאומת';
   if (recurring?.status === 'PENDING_FIRST_CHARGE' && recurring.endsAt > today) return 'מנוי פעיל — ממתין לאישור החיוב הראשון';
-  if (!validReminderDate(user.membershipExpiry)) return 'תוקף מנוי לא הוגדר';
+  if (!validReminderDate(user.membershipExpiry) && !(recurring?.status==='ACTIVE' && validReminderDate(recurring.endsAt) && recurring.endsAt>today)) return 'תוקף מנוי לא הוגדר';
   if (membershipExpired(user, today) || user.membershipStatus === MembershipStatus.EXPIRED) return 'תוקף המנוי פג';
   if (user.offlinePaymentApproved) return 'אישור חריג מנהל — בתוקף';
   if (user.registrationPaymentPending || user.familyPaymentPending || user.membershipStatus === MembershipStatus.DEBT) return 'ממתין להסדרת תשלום';
@@ -22,10 +22,10 @@ export function MembershipDates({user}:{user:User}) {
   const contract=user.recurringMemberships?.[user.membershipType];
   if(!contract)return <span>תוקף המנוי: <bdi>{validReminderDate(user.membershipExpiry)?user.membershipExpiry:'לא הוגדר'}</bdi>{user.membershipExpiryExclusive && validReminderDate(user.membershipExpiry) ? ' (מסתיים בתחילת התאריך)' : ''}</span>;
   return <span className="block">
-    <span className="block">סיום התקשרות הוראת הקבע: <bdi>{validReminderDate(contract.endsAt)?contract.endsAt:'לא הוגדר'}</bdi></span>
+    <strong className="block">{contract.cancelledAt || contract.status==='PAYMENT_FAILED' ? 'סיום התקשרות' : 'תוקף המנוי לפי הוראת הקבע'}: <bdi>{validReminderDate(contract.endsAt)?contract.endsAt.split('-').reverse().join('/'):'לא הוגדר'}</bdi>{validReminderDate(contract.endsAt)&&' (לא כולל)'}</strong>
     {validReminderDate(contract.paidUntil) && <span className="block">תשלום מאומת עד <bdi>{contract.paidUntil}</bdi> (לא כולל)</span>}
     {contract.cancelledAt ? 'הוראת הקבע בוטלה' : contract.status==='PAYMENT_FAILED' ? 'החיוב נכשל' :
-      contract.endsAt > clubDate() && <span className="block">מועד החיוב הבא אינו זמין</span>}
+      contract.status==='PENDING_FIRST_CHARGE' && <span className="block">ממתין לאימות החיוב הראשון ברווחית</span>}
   </span>;
 }
 
