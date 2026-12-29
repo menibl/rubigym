@@ -26,7 +26,7 @@ export function AdminMembershipStatusEditor({ user, onSave }: { user: User; onSa
         <option value={MembershipStatus.EXPIRED}>סמן כפג תוקף</option>
       </select>
     </label>
-    <label className="block text-sm">תוקף מנוי
+    <label className="block text-sm">{user.recurringMemberships?.[user.membershipType] ? 'תוקף מקומי לעריכה בלבד — אינו מועד הסיום של הוראת הקבע' : 'תוקף מנוי'}
       <input type="date" aria-label={`תוקף המנוי של ${user.name}`} aria-describedby={`expiry-help-${user.id}`} value={expiry} onChange={event => setExpiry(event.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-slate-500 bg-slate-950 p-2 text-slate-100" />
     </label>
     <p id={`expiry-help-${user.id}`} className="text-xs text-slate-300">במנוי קלנדרי התוקף מסתיים בתחילת התאריך המוצג. שינוי ידני נשמר עד הרכישה או החידוש הבא ואינו משנה תשלום.</p>
