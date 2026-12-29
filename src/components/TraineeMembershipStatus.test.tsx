@@ -3,9 +3,22 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { membershipStatusLabel, TraineeMembershipStatus } from './TraineeMembershipStatus';
-import { MembershipStatus, type User } from '../types';
+import { MembershipStatus, MembershipType, type User } from '../types';
+import { membershipExpired } from '../../shared/membership-calendar.js';
+import { primaryMembershipExpired } from '../data/membershipRenewal';
 const user = { id: 'u', name: 'מתאמן לדוגמה', membershipStatus: MembershipStatus.ACTIVE, membershipExpiry: '2026-11-01', membershipExpiryExclusive: true } as User;
 const today = '2026-10-27';
+test('January payment boundary is not the October contract end',()=>{
+  const member:User={...user,membershipType:MembershipType.GROUP_MONTHLY,membershipExpiry:'2027-01-01',
+    recurringMemberships:{GROUP_MONTHLY:{seriesId:'test',orderId:'test',amount:1,status:'ACTIVE',endsAt:'2027-10-01',paidUntil:'2027-01-01'}}};
+  const html=renderToStaticMarkup(<TraineeMembershipStatus user={member}/>);
+  assert.match(html,/סיום התקשרות הוראת הקבע: <bdi>2027-10-01/);
+  assert.match(html,/תשלום מאומת עד <bdi>2027-01-01/);
+  assert.equal(primaryMembershipExpired(member,'2027-01-01'),false);
+  assert.equal(membershipExpired(member,'2027-01-01'),false);
+  assert.equal(membershipExpired({...member,recurringMemberships:undefined},'2027-01-01'),true);
+  assert.equal(membershipExpired(member,'2027-10-01'),true);
+});
 test('active status is explicitly an entitlement setting, never a payment receipt', () => {
   assert.equal(membershipStatusLabel(user, today), 'מנוי פעיל לפי הגדרת המערכת');
   const html = renderToStaticMarkup(<TraineeMembershipStatus user={user} />);

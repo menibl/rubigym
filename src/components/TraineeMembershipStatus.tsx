@@ -18,13 +18,22 @@ export function membershipStatusLabel(user: User, today = clubDate()) {
   return user.membershipStatus === MembershipStatus.ACTIVE ? 'מנוי פעיל לפי הגדרת המערכת' : 'סטטוס מנוי לא הוגדר';
 }
 
+export function MembershipDates({user}:{user:User}) {
+  const contract=user.recurringMemberships?.[user.membershipType];
+  if(!contract)return <span>תוקף המנוי: <bdi>{validReminderDate(user.membershipExpiry)?user.membershipExpiry:'לא הוגדר'}</bdi>{user.membershipExpiryExclusive && validReminderDate(user.membershipExpiry) ? ' (מסתיים בתחילת התאריך)' : ''}</span>;
+  return <span className="block">
+    <span className="block">סיום התקשרות הוראת הקבע: <bdi>{validReminderDate(contract.endsAt)?contract.endsAt:'לא הוגדר'}</bdi></span>
+    {validReminderDate(contract.paidUntil) && <span className="block">תשלום מאומת עד <bdi>{contract.paidUntil}</bdi> (לא כולל)</span>}
+    {contract.cancelledAt ? 'הוראת הקבע בוטלה' : contract.status==='PAYMENT_FAILED' ? 'החיוב נכשל' :
+      contract.endsAt > clubDate() && <span className="block">מועד החיוב הבא אינו זמין</span>}
+  </span>;
+}
+
 export function TraineeMembershipStatus({ user }: { user: User }) {
   const label = membershipStatusLabel(user);
-  const contract = user.recurringMemberships?.[user.membershipType];
-  const expiry = contract && contract.status !== 'PAYMENT_FAILED' ? contract.endsAt : validReminderDate(user.membershipExpiry) ? user.membershipExpiry : null;
   return <div className="space-y-1 text-xs leading-5" aria-label={`מצב המנוי של ${user.name}`}>
     <p className="font-bold">{label}</p>
-    <p>{contract ? 'תוקף התקשרות הוראת הקבע' : 'תוקף המנוי'}: <span dir="ltr">{expiry || 'לא הוגדר'}</span>{expiry && user.membershipExpiryExclusive ? ' (מסתיים בתחילת התאריך)' : ''}</p>
+    <MembershipDates user={user}/>
     {user.membershipExpiryManualOverride && <p>התוקף נערך ידנית על ידי המנהל — אינו הוכחת תשלום.</p>}
     {user.offlinePaymentApproved && <p className="font-bold text-amber-200">אישור חריג מנהל — אינו מעיד כשלעצמו על תשלום במזומן או באשראי.</p>}
     {(user.registrationPaymentPending || user.familyPaymentPending) && !user.offlinePaymentApproved && <p>ממתין להשלמת תשלום</p>}

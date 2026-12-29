@@ -32,6 +32,7 @@ import {membershipFrozenOn} from '../../shared/freeze-access.js';
 import { isCancelledOccurrence } from '../../shared/scheduled-occurrence.js';
 import { membershipTypesForAccess, recurringSessionBlocked } from '../../shared/recurring-access.js';
 import { RecurringMembershipNotice } from './RecurringMembershipNotice';
+import { MembershipDates } from './TraineeMembershipStatus';
 import { RecurringCardUpdate } from './RecurringCardUpdate';
 import { PendingCheckoutRecovery } from './PendingCheckoutRecovery';
 import { getGenderLabel } from '../data/userProfile';
@@ -1355,7 +1356,7 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
               </div>
 
               <div>גיל: <span className="font-bold">{activeUser.age || 'לא הוגדר'}</span> | מין: <span className="font-bold">{getGenderLabel(activeUser.gender, true)}</span></div>
-              <div>תוקף מנוי: <span className="font-mono font-semibold">{activeUser.membershipExpiry}</span></div>
+              <MembershipDates user={activeUser}/>
               <div>סדר המתנה: <span className="font-bold text-slate-800">כל הקודם זוכה</span></div>
 
               {/* FAMILY MEMBERSHIP DETAILED BANNER */}
@@ -2241,8 +2242,7 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
                     <b>{membershipPlanConfigs.find(plan => plan.id === activeUser.membershipType)?.label || MEMBERSHIP_TYPE_LABELS[activeUser.membershipType || MembershipType.OPEN_GYM]?.label || activeUser.membershipType}</b>
                   </div>
                   <div className="flex justify-between gap-4 text-xs mt-2">
-                    <span className="text-slate-400">תוקף</span>
-                    <b>{activeUser.membershipExpiry || 'לא הוגדר'}</b>
+                    <MembershipDates user={activeUser}/>
                   </div>
                 </div>
               </div>
@@ -2445,7 +2445,7 @@ export const TraineeDashboard: React.FC<TraineeDashboardProps> = ({
                     {activeUser.membershipStatus === MembershipStatus.ACTIVE ? 'פעיל' : 'דורש תשלום'}
                   </span>
                 </div>
-                <p>בתוקף עד: <b>{activeUser.membershipExpiry}</b></p>
+                <MembershipDates user={activeUser}/>
                 <button className="profile-primary-action" onClick={() => setActiveTab('membership')}><CreditCard size={16} /> ניהול, שינוי ורכישת מסלול</button>
               </article>
             </section>
