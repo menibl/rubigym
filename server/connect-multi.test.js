@@ -113,7 +113,12 @@ test('parallel fixture grants, client redirects, account boundaries and selectiv
     const bearer=(await token.json()).access_token;
     const rpc=(method,auth=bearer,name='read_my_membership',args={})=>call('/mcp',{method:'POST',headers:{authorization:'Bearer '+auth,'content-type':'application/json'},
       body:JSON.stringify({jsonrpc:'2.0',id:1,method,params:{name,arguments:args}})});
-    assert.equal((await (await rpc('tools/list')).json()).result.tools.length,['one','two'].includes(remote)?9:mode==='book'?7:3);
+    const listed=(await (await rpc('tools/list')).json()).result.tools;
+    assert.equal(listed.length,['one','two'].includes(remote)?9:mode==='book'?7:3);
+    for(const tool of listed){
+      assert.ok(tool.title?.trim());
+      for(const hint of ['readOnlyHint','openWorldHint','destructiveHint'])assert.equal(typeof tool.annotations[hint],'boolean');
+    }
     return {rpc,bearer,call};
   }
   const [a,b,c]=await Promise.all([login('one','dot','book'),login('one','claude','read'),login('two','claude','book')]);

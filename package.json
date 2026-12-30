@@ -10,8 +10,8 @@
     "prebuild": "npm run sync:ai-prompt",
     "prebuild:pages": "npm run sync:ai-prompt",
     "dev": "vite --port=3000 --host=0.0.0.0",
-    "build": "vite build && node scripts/prepare-sites-build.mjs",
-    "build:pages": "vite build --base=/rubigym/",
+    "build": "vite build && node scripts/prepare-sites-build.mjs && node connect/member-packages.mjs",
+    "build:pages": "vite build --base=/rubigym/ && node connect/member-packages.mjs",
     "build:chat-test": "vite build --mode chat-test",
     "preview": "vite preview",
     "test:ai": "npm run sync:ai-prompt && node scripts/test-workout-ai.mjs",
@@ -45,10 +45,12 @@
     "@types/react-dom": "^19.2.4",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.25.0",
-    "tailwindcss": "^4.1.14",
+    "fflate": "0.8.2",
     "selfsigned": "5.5.0",
+    "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
     "typescript": "~5.8.2",
-    "vite": "^6.2.3"
+    "vite": "^6.2.3",
+    "yaml": "2.8.3"
   }
 }

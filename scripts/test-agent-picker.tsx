@@ -17,6 +17,7 @@ for (const agent of ['dot','claude','muse','grok','local','other'] as const) {
     assert.ok(value.includes('https://stage.invalid/agents/preview-'+role+'-'+agent+'/mcp'));
     assert.ok(value.includes('baly.'+role+'.read'));
     assert.doesNotMatch(value,/baly\.book|balywellness\.com/);
+    assert.doesNotMatch(renderToStaticMarkup(<AgentHub staff={role}/>),/download=|claude.ai\/customize/);
     assert.equal(renderToStaticMarkup(<AgentHub staff={role}/>).match(/העתק פרומפט/g)?.length,1);
     window.location.hostname='stage.invalid';
     assert.equal(renderToStaticMarkup(<AgentHub staff={role}/>).includes('חיבור נפרד לעריכה'),role==='manager');
@@ -33,6 +34,11 @@ for (const agent of ['dot','claude','muse','grok','local','other'] as const) {
     assert.equal(html.match(/aria-pressed="true"/g)?.length,1);
     assert.doesNotMatch(html,/OAuth|SKILL.md|<input|Client ID|\/mcp|הגדרה ידנית/);
     assert.match(html,/ניהול וניתוק חיבורים/);
+    if(agent==='claude'){
+      assert.ok(html.includes('connectorUrl='+encodeURIComponent('https://balywellness.com/agents/unified/mcp')));
+      assert.match(html,/baly-wellness\.plugin/);
+    }else if(agent==='dot')assert.match(html,/baly-chatgpt\.zip/);
+    else assert.doesNotMatch(html,/download=/);
   }
 }
 console.log('Both connection screens passed for all six choices');
