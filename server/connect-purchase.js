@@ -12,7 +12,7 @@ export const purchaseTools=[
     kind:{type:'string',enum:['PERSONAL','FAMILY']},lines:{type:'array',minItems:1,maxItems:30,items:object(fields,['member','plan'])},
     grouping:{type:'string',enum:['COMBINED','SEPARATE']},discountCode:str
   },['kind','lines'])]
-].map(([name,description,inputSchema])=>({name,description,inputSchema,securitySchemes,_meta:{securitySchemes},
+].map(([name,description,inputSchema])=>({name,title:name==='read_purchase_options'?'My purchase options':'Prepare purchase for review',description,inputSchema,securitySchemes,_meta:{securitySchemes},
   annotations:{readOnlyHint:name==='read_purchase_options',destructiveHint:false,openWorldHint:false}}));
 
 const validKeys=(value,keys)=>value && typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).every(k=>keys.includes(k));
