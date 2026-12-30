@@ -62,6 +62,30 @@ function CopyPrompt({agent,staff}: {agent: Agent;staff?:Staff}) {
   </>;
 }
 
+const claudeInstall='https://claude.ai/customize/connectors?'+new URLSearchParams({
+  modal:'add-custom-connector',connectorName:'BALY Wellness',connectorUrl:'https://balywellness.com/agents/unified/mcp'
+});
+function InstallMember({agent}:{agent:'dot'|'claude'}) {
+  const claude=agent==='claude';
+  const file=claude?'baly-wellness.plugin':'baly-chatgpt.zip';
+  const download=(import.meta.env?.BASE_URL||'/')+'connect/'+file;
+  const primary='block rounded-xl bg-amber-300 p-4 text-center font-bold text-black';
+  return <>
+    {claude?<a className={primary} href={claudeInstall} target="_blank" rel="noopener noreferrer">חיבור ישיר ל־Claude ↗</a>
+      :<a className={primary} href={download} download={file}>הורדת תוסף ל־ChatGPT / Dot</a>}
+    <ol className="list-decimal ps-5 leading-7">
+      <li>{claude?'לחצו Add ואז Connect.':'במחשב פתחו Plugins ← Add ← Upload plugin ובחרו את קובץ ה־ZIP בלי לחלץ אותו.'}</li>
+      <li>בחרו Connect, התחברו באתר BALY ואשרו גישה לחשבונכם בלבד.</li>
+    </ol>
+    <p className="text-sm">כבר מחוברים? אין צורך להתקין שוב. בדקו בשיחה חדשה: ״מה מצב המנוי שלי ב־BALY?״</p>
+    <details key={agent}><summary className="cursor-pointer text-amber-200">אפשרויות נוספות ועזרה</summary>
+      {claude&&<a className="block py-2 underline" href={download} download={file}>הורדת תוסף Claude להעלאה ב־Plugins ← Add ← Upload plugin</a>}
+      <p className="my-3">ההתקנה תלויה בהרשאות החשבון. אם העלאה חסומה, פנו למנהל סביבת העבודה. העתקת הוראות לצ׳אט אינה מתקינה תוסף.</p>
+      <CopyPrompt agent={agent}/>
+    </details>
+  </>;
+}
+
 function ConnectionPicker({staff}:{staff?:Staff}) {
   const [agent, choose] = useState<Agent>(() => {
     const initial = new URLSearchParams(window.location.search).get('agent');
@@ -75,12 +99,14 @@ function ConnectionPicker({staff}:{staff?:Staff}) {
         <bdi>{labels[id]}</bdi>
       </button>)}
     </div>
+    {preview && <p className="text-sm text-amber-200">{staff?'הדגמה בלבד · אין שרת צוות ב־Pages.':'בדיקת ממשק בלבד · הקישורים והחבילות מתחברים לחשבון האמיתי באתר BALY.'}</p>}
+    {!staff&&(agent==='dot'||agent==='claude')?<InstallMember key={agent} agent={agent}/>:<>
     <ol className="list-decimal ps-5 leading-7">
       <li>העתק את הפרומפט.</li>
       <li>הדבק אותו בשיחה עם הסוכן שבחרת.</li>
     </ol>
-    {preview && <p className="text-sm text-amber-200">{staff?'הדגמה בלבד · אין שרת צוות ב־Pages.':'תצוגה מקדימה · הפרומפט מפנה לאתר הפעיל.'}</p>}
     <CopyPrompt key={agent} agent={agent} staff={staff}/>
+    </>}
     {staff&&!preview&&<details><summary>ניהול וניתוק חיבורים</summary>
       <a href={'/?connect=agent&remote='+channel(staff,agent)}>בדיקה וניתוק · {labels[agent]}</a>
     </details>}
