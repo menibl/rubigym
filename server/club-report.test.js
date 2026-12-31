@@ -1,9 +1,47 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {memberReport,receipts,monthReport} from '../shared/club-report.js';
+import {memberReport,receipts,monthReport,reportRows,unresolvedOrders} from '../shared/club-report.js';
+import {auditTasks,inspectMandate} from './contract-audit.js';
 import {project} from './team-read.js';
 
 const today='2026-12-31';
+test('open requests exclude unsent, already linked and cancelled orders',()=>{
+  const base={dispatchedAt:today,endsAt:'2027-12-01'};
+  const users=[{recurringMemberships:{OPEN_GYM:{orderId:'linked'}}}];
+  assert.deepEqual(unresolvedOrders(users,[{...base,userId:'a',orderId:'linked'},
+    {...base,userId:'b',stage:'RESERVED'},{...base,userId:'c',cancelledAt:today},
+    {...base,userId:'d',orderSnapshot:{gp:[{memberId:'e'}]}}],today),['d','e']);
+});
+
+test('buyers counted once across grouped and individual purchases, no refunds, tests or incomplete registrations',()=>{
+  const users=[{id:'a',name:'A',role:'TRAINEE',membershipType:'OPEN_GYM',secondaryMemberships:['GROUP_ANNUAL']},
+    {id:'b',name:'B',role:'TRAINEE',registrationIncomplete:true},{id:'c',role:'COACH'}];
+  const base={status:'PAID',date:'2026-10-01',traineeId:'a',amount:50,membershipTypePurchased:'PERSONAL_TRAINING',sessionsPurchased:2};
+  const rows=reportRows(users,receipts([{...base,id:'one'},{...base,id:'one'},{...base,id:'mock',isMock:true},
+    {...base,id:'refund',status:'REFUNDED'},{...base,id:'family',traineeId:'parent',familyMemberPlans:[
+      {memberId:'a',membershipType:'DUO_TRAINING',trainingSessionsCount:5,additionalPlans:[{membershipType:'PERSONAL_TRAINING',trainingSessionsCount:3}]}]},
+    {...base,id:'two',purchaseBreakdown:{lines:[{memberId:'a',membershipType:'DUO_TRAINING',quantity:4}]}}]),today);
+  assert.equal(rows.length,2);
+  assert.deepEqual(rows.map(r=>r.complete),[true,false]);
+  assert.deepEqual(rows[0].types,['OPEN_GYM','GROUP_ANNUAL']);
+  assert.equal(rows[0].personal.quantity,5);
+  assert.equal(rows[0].duo.quantity,9);
+  assert.equal(rows[0].unpaid,false);
+});
+
+test('provider setup and first payment are distinct; only a single check for one family',async()=>{
+  const seriesId='11111111-1111-4111-8111-111111111111';
+  const c={seriesId,status:'PENDING_FIRST_CHARGE',endsAt:'2027-10-01',approvedAt:'2026-10-01'};
+  const users=['a','b'].map(id=>({role:'TRAINEE',id,membershipType:'OPEN_GYM',recurringMemberships:{OPEN_GYM:c}}));
+  const payload={users};
+  const tasks=auditTasks(payload,today);
+  assert.deepEqual(tasks,[{seriesId,ids:['a','b']}]);
+  const rows=reportRows(users,[],today);
+  assert.ok(rows.every(r=>r.pending&&!r.unpaid&&!r.unverified));
+  const calls=[];
+  assert.equal(await inspectMandate(payload,tasks[0],'https://club.test',async path=>{calls.push(path);throw Error();}),'UNAVAILABLE');
+  assert.deepEqual(calls,['/RecurringSaleDetails']);
+});
 const member={id:'u',name:'Example',role:'TRAINEE',membershipType:'OPEN_GYM',membershipStatus:'ACTIVE',
   membershipExpiry:'2026-12-01',membershipExpiryExclusive:true};
 const contract={status:'ACTIVE',endsAt:'2027-10-01',paidUntil:'2026-12-01',seriesId:'private'};

@@ -750,10 +750,11 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
         'recurringCheckouts',payload->'recurringCheckouts',
         'users',(SELECT jsonb_agg(jsonb_build_object('id',u->'id','recurringMemberships',u->'recurringMemberships')
           || CASE WHEN $2 THEN jsonb_build_object('name',u->'name','phone',u->'phone',
-             'familyId',u->'familyId','isFamilyPayer',u->'isFamilyPayer') ELSE '{}'::jsonb END)
+             'familyId',u->'familyId','isFamilyPayer',u->'isFamilyPayer','familyPayerId',u->'familyPayerId',
+             'role',u->'role','registrationIncomplete',u->'registrationIncomplete') ELSE '{}'::jsonb END)
           FROM jsonb_array_elements(NULLIF(payload->'users','null')) u))
         || CASE WHEN $2 THEN jsonb_build_object('familyPayerTransfers',payload->'familyPayerTransfers',
-          'recurringInvoicePayers',payload->'recurringInvoicePayers') ELSE '{}'::jsonb END AS payload
+          'recurringInvoicePayers',payload->'recurringInvoicePayers','deletedUserIds',payload->'deletedUserIds') ELSE '{}'::jsonb END AS payload
         FROM club_state WHERE club_id=$1`, [clubId,names]);
       if (names && rows.length) {
         const audit = await pool.query('SELECT record FROM family_payer_transfer_audit WHERE club_id=$1 ORDER BY approved_at,transfer_id', [clubId]);
