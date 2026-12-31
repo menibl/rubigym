@@ -45,7 +45,7 @@ async function recordSms(store, clubId, record) {
 export async function sendPaymentReminders(store, env, dispatch, now = Date.now(), sendSms = sendPulseemSms) {
   const date = paymentReminderDate(now);
   if (!store || !date || String(env.PAYMENT_REMINDERS_ENABLED).toLowerCase() === 'false') return;
-  for (const club of await store.getAllClubStates()) {
+  for (const club of await (store.listClubIds?.() ?? store.getAllClubStates())) {
     // Persist messages using CAS, then dispatch push only for newly saved messages.
     for (let attempt = 0; attempt < 5; attempt++) {
       const state = await store.getClubState(club.club_id);

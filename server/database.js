@@ -697,6 +697,48 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
     async releasePushDelivery(clubId, deliveryKey) {
       await pool.query('DELETE FROM push_deliveries WHERE club_id=$1 AND delivery_key=$2', [clubId, deliveryKey]);
     },
+    // Read-only projections for scheduling. Never pass them to putClubState.
+    async listClubIds() {
+      return (await pool.query('SELECT club_id FROM club_state')).rows;
+    },
+    async pendingSmsClubs() {
+      return (await pool.query(`SELECT club_id, ARRAY(
+        SELECT job->>'id' FROM jsonb_array_elements(NULLIF(payload->'announcementSmsDeliveries','null')) job
+        WHERE job->>'status'='PENDING' LIMIT 20) AS ids FROM club_state`)).rows;
+    },
+    async workoutReminderClubs() {
+      return (await pool.query(`SELECT club_id, jsonb_build_object(
+        'sessions',payload->'sessions','openGymSessions',payload->'openGymSessions',
+        'users',(SELECT jsonb_agg(jsonb_build_object('id',u->'id',
+          'pushNotificationsEnabled',u->'pushNotificationsEnabled','workoutRemindersEnabled',u->'workoutRemindersEnabled'))
+          FROM jsonb_array_elements(NULLIF(payload->'users','null')) u)) AS payload FROM club_state`)).rows;
+    },
+    async recurringClubs(clubId, names = false) {
+      const {rows} = await pool.query(`SELECT club_id, jsonb_build_object(
+        'recurringCheckouts',payload->'recurringCheckouts',
+        'users',(SELECT jsonb_agg(jsonb_build_object('id',u->'id','recurringMemberships',u->'recurringMemberships')
+          || CASE WHEN $2 THEN jsonb_build_object('name',u->'name','phone',u->'phone',
+             'familyId',u->'familyId','isFamilyPayer',u->'isFamilyPayer') ELSE '{}'::jsonb END)
+          FROM jsonb_array_elements(NULLIF(payload->'users','null')) u))
+        || CASE WHEN $2 THEN jsonb_build_object('familyPayerTransfers',payload->'familyPayerTransfers',
+          'recurringInvoicePayers',payload->'recurringInvoicePayers') ELSE '{}'::jsonb END AS payload
+        FROM club_state WHERE club_id=$1`, [clubId,names]);
+      if (names && rows.length) {
+        const audit = await pool.query('SELECT record FROM family_payer_transfer_audit WHERE club_id=$1 ORDER BY approved_at,transfer_id', [clubId]);
+        rows[0].payload = hydrateFamilyTransferAudit(rows[0].payload, audit.rows.map(row => row.record));
+      }
+      return rows;
+    },
+    async currentCheckout(clubId, orderId) {
+      const result = await pool.query(`SELECT item FROM club_state,
+        LATERAL jsonb_array_elements(NULLIF(payload->'recurringCheckouts','null')) item
+        WHERE club_id=$1 AND item->'orderId'=$2::jsonb LIMIT 1`, [clubId, JSON.stringify(orderId)]);
+      return result.rows[0]?.item;
+    },
+    async claimedDeliveries(clubId, keys) {
+      const result = await pool.query('SELECT delivery_key FROM push_deliveries WHERE club_id=$1 AND delivery_key=ANY($2::text[])', [clubId,keys]);
+      return new Set(result.rows.map(row => row.delivery_key));
+    },
     async getAllClubStates() {
       const result = await pool.query('SELECT club_id,payload FROM club_state');
       const audit = await pool.query('SELECT club_id,record FROM family_payer_transfer_audit ORDER BY approved_at,transfer_id');

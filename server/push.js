@@ -1,3 +1,4 @@
+import { scheduleJob } from './background-jobs.js';
 import webpush from 'web-push';
 import { sendWeeklyReminders } from './weekly-reminders.js';
 import { sendPaymentReminders } from './payment-reminders.js';
@@ -256,7 +257,7 @@ export const israelDateTimeToTimestamp = (date, time) => {
 
 export const sendUpcomingWorkoutReminders = async (store, env, now = Date.now()) => {
   if (!store || !isPushConfigured(env)) return;
-  const clubs = await store.getAllClubStates();
+  const clubs = await (store.workoutReminderClubs?.() ?? store.getAllClubStates());
   for (const club of clubs) {
     const users = club.payload.users || [];
     const userById = new Map(users.map(user => [user.id, user]));
@@ -288,18 +289,11 @@ export const startPushReminderScheduler = (store, env) => {
   if (!store) {
     return null;
   }
-  let running = false;
-  const run = async () => {
-    if (running) return;
-    running = true;
-    try {
-      const results = await Promise.allSettled([sendUpcomingWorkoutReminders(store, env), sendWeeklyReminders(store, env, dispatchStateChangePushes), sendPaymentReminders(store, env, dispatchStateChangePushes), sendAnnouncementSms(store, env)]);
-      if (results.some(result => result.status === 'rejected')) console.error('Reminder scheduler task failed');
-    } finally { running = false; }
-  };
-  void run();
-  const timer = setInterval(run, 60 * 1000);
-  timer.unref?.();
-  console.log('Web push reminder scheduler active');
-  return timer;
+  const timers = [
+    scheduleJob('announcements', 10000, () => sendAnnouncementSms(store, env)),
+    scheduleJob('workouts', 20000, () => sendUpcomingWorkoutReminders(store, env)),
+    scheduleJob('weekly', 40000, () => sendWeeklyReminders(store, env, dispatchStateChangePushes)),
+    scheduleJob('payment-reminders', 50000, () => sendPaymentReminders(store, env, dispatchStateChangePushes)),
+  ];
+  return () => timers.forEach(stop => stop());
 };
