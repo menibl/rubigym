@@ -66,7 +66,7 @@ const request = async <T>(path: string, init: RequestInit = {}, base = apiBase()
   if(STAGING_CONVERSATION_ENABLED) throw new Error('קריאות שרת אמיתיות חסומות בגרסת הצ׳אט הנבדקת.');
   assertOriginalTestUrl(base+path);
   const installed = path.startsWith('/api/auth/') && typeof window !== 'undefined'
-    && (window.matchMedia?.('(display-mode: standalone)').matches || (window.navigator as Navigator & {standalone?: boolean}).standalone);
+    && (window.matchMedia?.('(display-mode: standalone)')?.matches || (window.navigator as Navigator & {standalone?: boolean} | undefined)?.standalone);
   const response = await fetch(`${base}${path}${installed && !base && !path.includes('?') ? '?display=installed' : ''}`, {
     ...init,
     credentials: 'include',
