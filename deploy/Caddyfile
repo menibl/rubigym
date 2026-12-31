@@ -14,7 +14,9 @@
 
   reverse_proxy app:8080 {
     health_uri /healthz
-    health_interval 30s
-    health_timeout 5s
+    health_interval 10s
+    health_timeout 8s
+    health_fails 3
+    health_passes 1
   }
 }

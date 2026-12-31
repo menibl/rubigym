@@ -497,7 +497,9 @@ export default function App() {
     if (!isAuthenticated || activeUser.registrationIncomplete) return;
     let cancelled = false;
     let refreshing = false;
+    let retryAfter = 0, failures = 0;
     const refreshClubState = async (force = false) => {
+      if (!force && Date.now() < retryAfter) return;
       if (cancelled || refreshing || document.visibilityState === 'hidden') return;
       // A refresh cannot be applied while local edits are being saved. Avoid
       // competing with that save for bandwidth. Explicit billing events still
@@ -511,6 +513,7 @@ export default function App() {
         // even if no other device has created a revision in the meantime.
         const requireFullState = force || Date.now() - lastFullStateRefreshRef.current >= 5 * 60 * 1000;
         const latest = requireFullState ? await getClubState(!force) : await getClubStateIfChanged(revisionRef.current);
+        retryAfter = failures = 0;
         if (requireFullState) lastFullStateRefreshRef.current = Date.now();
         if (
           latest && !cancelled
@@ -529,14 +532,16 @@ export default function App() {
           setWorkspaceView(null);
           return;
         }
+        retryAfter = Date.now() + Math.min(60000, refreshInterval * 2 ** Math.min(++failures, 4));
         console.warn('Unable to refresh club data', error);
       } finally { refreshing = false; }
     };
-    const refreshInterval = workspaceView === 'CHAT' ? 4000 : 10000;
+    const refreshInterval = workspaceView === 'CHAT' ? 4000 : activeUser.role === UserRole.TRAINEE ? 15000 : 10000;
     const firstRefresh = window.setTimeout(() => void refreshClubState(), 2500);
     const interval = window.setInterval(() => void refreshClubState(), refreshInterval);
     const refreshBilling = () => void refreshClubState(true);
-    const refreshWhenVisible = () => void refreshClubState();
+    const refreshWhenVisible = () => { retryAfter = 0; void refreshClubState(); };
+    window.addEventListener('online', refreshWhenVisible);
     window.addEventListener('baly:refresh-billing', refreshBilling);
     document.addEventListener('visibilitychange', refreshWhenVisible);
     return () => {
@@ -544,9 +549,10 @@ export default function App() {
       window.clearTimeout(firstRefresh);
       window.clearInterval(interval);
       window.removeEventListener('baly:refresh-billing', refreshBilling);
+      window.removeEventListener('online', refreshWhenVisible);
       document.removeEventListener('visibilitychange', refreshWhenVisible);
     };
-  }, [isAuthenticated, workspaceView, activeUser.id, activeUser.registrationIncomplete]);
+  }, [isAuthenticated, workspaceView, activeUser.id, activeUser.registrationIncomplete, activeUser.role]);
 
   // In-app notification delivery while the application is open.
   useEffect(() => {
