@@ -114,6 +114,7 @@ interface AdminDashboardProps {
   blackPoints: BlackPoint[];
   announcements: Announcement[];
   payments: Payment[];
+  pendingMandateUsers?: string[];
   attendanceLogs: AttendanceLog[];
   settings: SystemSettings;
   discountCodes?: DiscountCode[];
@@ -159,6 +160,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   blackPoints,
   announcements,
   payments,
+  pendingMandateUsers,
   attendanceLogs,
   settings,
   discountCodes = [],
@@ -1739,7 +1741,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         )}
 
         {/* TAB 4: PAYMENTS LEDGER */}
-        {activeTab==='report' && <ClubReport users={users} payments={payments} plans={membershipPlans} manager/>}
+        {activeTab==='report' && <ClubReport users={users} payments={payments} plans={membershipPlans} manager pendingMandateUsers={pendingMandateUsers}
+          onEdit={user=>{setUserSearch(user.name||user.phone||'');setActiveTab('users');setEditingTraineeId(user.id);}}/>}
         {activeTab === 'payments' && (
           <div className="space-y-6">
             <MonthlyReceipts payments={payments}/>
