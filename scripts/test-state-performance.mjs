@@ -35,11 +35,21 @@ try{
   assert.equal(reminders.openGymSessions[0].id,'fixture-slot');
   assert.ok(!JSON.stringify(reminders).includes('fixtureAttachment'));
   const scoped='projection-only';
-  await store.putClubState(scoped,{...initial,recurringCheckouts:[{orderId:'x',userId:'fixture-1'}],
+  await store.putClubState(scoped,{...initial,announcements:[{id:'news'}],recurringCheckouts:[{orderId:'x',userId:'fixture-1'}],
     groupWorkoutPrograms:[{id:'published',status:'PUBLISHED'},{id:'hidden',status:'DRAFT'}],
     workoutPlans:[{id:'private'},{id:'scheduled',sessionId:'s'}],
     announcementSmsDeliveries:[{id:'sent',status:'SENT'},{id:'next',status:'PENDING'}]},0);
   assert.deepEqual((await store.pendingSmsClubs()).find(row=>row.club_id===scoped).ids,['next']);
+  const startBatch = performance.now();
+  await Promise.all(Array.from({length: 30}, async (_, i) => {
+    const db = i % 2 ? store : other;
+    assert.deepEqual((await db.pendingSmsJobs(scoped)).map(job => job.id), ['next']);
+    assert.equal(await db.smsAudienceExists(scoped, 'news', 'fixture-1'), true);
+    assert.equal(await db.smsAudienceExists(scoped, 'news', 'missing'), false);
+    assert.equal(await db.revisionMatches(club, tv.revision), true);
+    assert.equal(await db.revisionMatches(club, 0), false);
+  }));
+  console.log('150 isolated background reads (30 concurrent clients), ms:', Math.round(performance.now()-startBatch));
   const schedule=await store.getDisplaySchedule(scoped);
   assert.deepEqual(schedule.payload.groupWorkoutPrograms.map(p=>p.id),['published']);
   assert.deepEqual(schedule.payload.workoutPlans.map(p=>p.id),['scheduled']);

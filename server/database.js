@@ -331,6 +331,9 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
       const result = await pool.query("SELECT payload->'settings' AS settings FROM club_state WHERE club_id=$1", [clubId]);
       return result.rows[0]?.settings || null;
     },
+    async revisionMatches(clubId, revision) {
+      return (await pool.query('SELECT 1 FROM club_state WHERE club_id=$1 AND revision=$2', [clubId, revision])).rowCount === 1;
+    },
     async getClubState(clubId) {
       const result = await pool.query(`SELECT payload,revision,updated_at,
         (SELECT jsonb_agg(jsonb_build_object('kind',kind,'snapshot',snapshot)) FROM calendar_booking_occurrences WHERE club_id=$1) AS booking_rows
@@ -722,6 +725,18 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
       return (await pool.query(`SELECT club_id, ARRAY(
         SELECT job->>'id' FROM jsonb_array_elements(NULLIF(payload->'announcementSmsDeliveries','null')) job
         WHERE job->>'status'='PENDING' LIMIT 20) AS ids FROM club_state`)).rows;
+    },
+    async pendingSmsJobs(clubId) {
+      const result = await pool.query(`SELECT job FROM club_state,
+        LATERAL jsonb_array_elements(NULLIF(payload->'announcementSmsDeliveries','null')) job
+        WHERE club_id=$1 AND job->>'status'='PENDING' LIMIT 20`, [clubId]);
+      return result.rows.map(row => row.job);
+    },
+    async smsAudienceExists(clubId, announcementId, userId) {
+      const result = await pool.query(`SELECT 1 FROM club_state WHERE club_id=$1
+        AND (payload->'announcements') @> jsonb_build_array(jsonb_build_object('id',$2::text))
+        AND (payload->'users') @> jsonb_build_array(jsonb_build_object('id',$3::text))`, [clubId, announcementId, userId]);
+      return result.rowCount === 1;
     },
     async workoutReminderClubs() {
       return (await pool.query(`SELECT club_id, jsonb_build_object(
