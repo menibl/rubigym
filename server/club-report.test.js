@@ -5,6 +5,24 @@ import {auditTasks,inspectMandate} from './contract-audit.js';
 import {project} from './team-read.js';
 
 const today='2026-12-31';
+test('coach report pages and session totals match app without amounts, payer or contact details',()=>{
+  const data={users:[{id:'c',role:'COACH'},{id:'v',role:'CALENDAR_VIEWER'},
+    ...Array.from({length:31},(_,i)=>({id:String(i),name:'Test '+i,role:'TRAINEE',membershipType:'OPEN_GYM',phone:'not-public'})),
+    {id:'unfinished',role:'TRAINEE',registrationIncomplete:true,name:'Partial'},
+    {id:'deleted',role:'TRAINEE'}],deletedUserIds:['deleted'],
+    payments:[{id:'not-public',status:'PAID',date:'2020-01-01',traineeId:'1',amount:739.44,membershipTypePurchased:'DUO_TRAINING',sessionsPurchased:8}]};
+  const call=args=>project(data,'coach','c','read_club_report',args);
+  const {counts}=call({});
+  assert.equal(counts.all.count,31);
+  assert.equal(counts.incomplete.count,1);
+  assert.equal(counts.duo.sessions,8);
+  assert.equal(call({category:'open',offset:30}).members.length,1);
+  assert.deepEqual(call({category:'incomplete'}).members,[{name:'Partial'}]);
+  assert.doesNotMatch(JSON.stringify(call({category:'duo'})),/not-public|739|amount|seriesId/);
+  assert.equal(call({category:'invalid'}),null);
+  assert.equal(call({offset:-1}),null);
+  assert.equal(project(data,'calendar_viewer','v','read_club_report',{}),null);
+});
 test('open requests exclude unsent, already linked and cancelled orders',()=>{
   const base={dispatchedAt:today,endsAt:'2027-12-01'};
   const users=[{recurringMemberships:{OPEN_GYM:{orderId:'linked'}}}];

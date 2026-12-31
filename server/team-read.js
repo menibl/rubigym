@@ -1,16 +1,18 @@
 import {staffConnection} from './staff-connection.js';
-import {memberReport} from '../shared/club-report.js';
+import {memberReport,reportRows,reportCategories,receipts,unresolvedOrders} from '../shared/club-report.js';
+import {clubDate} from '../shared/membership-calendar.js';
 import {editCatalog, prepareEdit, reviewEdit} from './manager-edit.js';
 import {createReadConnection} from './connect-read.js';
 import {isCancelledOccurrence} from '../shared/scheduled-occurrence.js';
 
 const profiles = {
-  manager:['read_day','read_roster','read_members','read_family'],
-  coach:['read_day','read_roster'],
+  manager:['read_day','read_roster','read_members','read_family','read_club_report'],
+  coach:['read_day','read_roster','read_club_report'],
   calendar_viewer:['read_day','read_roster'],
   trainee:['read_my_programs']
 };
 const descriptions={
+  read_club_report:'Club dashboard: no arguments returns counts and personal/duo session totals. Pass category for names in pages of 30. open=Open Gym, once/twice=youth, pending=awaiting first charge, unverified=missing approval evidence, requests=no series ID. Local records only, never infer rejection or debt. No live billing actions.',
   read_day:'Daily timetable and registration counts, including Open Gym. Missing assignment does not imply no draft.',
   read_roster:'Registered and waiting names for one date and time. Return simultaneous classes separately.',
   read_members:'Recorded status, primary contract-aware expiry and per-plan recurring status. Use expired_without_active_contract for expired memberships, not profile_expiry. Filter by exact name or recorded status; offset pages of 30.',
@@ -22,10 +24,11 @@ function schema(name){
   const date={...string,format:'date'}, time={...string,pattern:'^([01]\\d|2[0-3]):[0-5]\\d$'};
   const properties={
     read_day:{date},read_roster:{date,time},read_family:{name:string},
+    read_club_report:{category:{type:'string',enum:reportCategories().map(([key])=>key)},offset:{type:'integer',minimum:0}},
     read_members:{name:string,status:{enum:['ACTIVE','EXPIRED','DEBT']},offset:{type:'integer',minimum:0}},
     read_my_programs:{}
   }[name];
-  return {type:'object',properties,required:name==='read_members'?[]:Object.keys(properties),additionalProperties:false};
+  return {type:'object',properties,required:['read_members','read_club_report'].includes(name)?[]:Object.keys(properties),additionalProperties:false};
 }
 const text=v=>typeof v==='string'?v.slice(0,120):null;
 const dateOk=d=>typeof d==='string'&&/^\d{4}-\d\d-\d\d$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().startsWith(d);
@@ -36,6 +39,31 @@ export function project(data,profile,id,name,args,editing=false){
   const users=data.users.filter(u=>!u.registrationIncomplete&&!data.deletedUserIds?.includes(u.id));
   if(!users.some(u=>u.id===id&&u.role===profile.toUpperCase()))return null;
   const members=users.filter(u=>u.role==='TRAINEE');
+  if(name==='read_club_report'){
+    const {category,offset=0}=args;
+    if(!Number.isSafeInteger(offset)||offset<0||('category' in args&&!properties.category.enum.includes(category)))return null;
+    const today=clubDate();
+    const records=data.users.filter(u=>!data.deletedUserIds?.includes(u.id));
+    const rows=reportRows(records,receipts(data.payments||[]),today);
+    const categories=reportCategories(unresolvedOrders(records,data.recurringCheckouts||[],today),today);
+    const counts={};
+    let selected=[];
+    for(const [key,label,match] of categories){
+      const list=rows.filter(r=>(key==='incomplete'||r.complete)&&match(r));
+      counts[key]={label,count:list.length};
+      if(key==='personal'||key==='duo'){
+        counts[key].sessions=list.reduce((sum,r)=>sum+r[key].quantity,0);
+        counts[key].missing_quantity=list.reduce((sum,r)=>sum+r[key].unknown,0);
+      }
+      if(category===key)selected=list;
+    }
+    if(!category)return {today,counts};
+    return {today,category,...counts[category],members:selected.slice(offset,offset+30).map(r=>({
+      name:text(r.user.name),...(r.complete?{plans:r.types.map(text),expiry:r.expiry,exclusive:r.exclusive,
+        active_mandate:r.active,awaiting_first_charge:r.pending,needs_review:r.review,
+        personal:r.personal,duo:r.duo,payment_count:r.count,last_payment_date:r.last}:{}),
+    }))};
+  }
   if(name==='read_my_programs'){
     return {plans:(data.workoutPlans||[]).filter(p=>p.traineeId===id&&!p.libraryEntry&&p.status==='APPROVED_ASSIGNED')
       .map(p=>({title:text(p.title),exercises:p.exercises.map(e=>({name:text(e.name),sets:Number.isInteger(e.sets)?e.sets:null,reps:text(e.reps)}))}))};

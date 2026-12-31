@@ -24,7 +24,7 @@ test('separate rosters, statuses, family and personal plans',()=>{
   assert.equal(project(data,'trainee','t','read_my_programs',{id:'b'}),null);
   assert.deepEqual(project(data,'trainee','t','read_my_programs',{}).plans.map(p=>p.title),['t']);
 });
-for(const [profile,id,count,live] of [['manager','m',4],['coach','c',2],['calendar_viewer','v',2],['trainee','t',1],['manager','user-robi',4,true]]){
+for(const [profile,id,count,live] of [['manager','m',5],['coach','c',3],['calendar_viewer','v',2],['trainee','t',1],['manager','user-robi',5,true]]){
   test('PKCE read only '+profile+(live?' production routing with fake data':''),async()=>{
     const origin=live?'https://balywellness.com':'https://test.invalid', channel='preview-'+profile,base=origin+'/agents/'+channel;
     const session={user_id:id,club_id:live?'baly-wellness':'club',tokenHash:'fake'};
@@ -68,6 +68,7 @@ for(const [profile,id,count,live] of [['manager','m',4],['coach','c',2],['calend
       {authorization:'Bearer '+token.access_token}));
     const tools=(await (await rpc()).json()).result.tools;
     assert.equal(tools.length,count);
+    assert.equal(Boolean((await (await rpc('read_club_report')).json()).result),['coach','manager'].includes(profile));
     assert.ok(tools.every(t=>t.annotations.readOnlyHint));
     assert.ok((await (await rpc(profile==='trainee'?'read_my_programs':'read_members')).json())[profile==='coach'||profile==='calendar_viewer'?'error':'result']);
     assert.ok((await (await rpc('book_training')).json()).error);
