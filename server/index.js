@@ -199,11 +199,49 @@ const scheduledActivatedProgram = candidate => ({
   displayActivatedMinute: candidate.startMinute
 });
 
-const scheduledProgramForClub = async (env, clubId) => {
-  if (!env.STATE_STORE?.getClubState) return undefined;
-  const state = await env.STATE_STORE.getClubState(clubId);
-  return findScheduledLiveDisplayCandidate(state?.payload);
-};
+const displays = new WeakMap();
+const remoteReads = new WeakMap();
+function displaySlot(store, clubId) {
+  let clubs = displays.get(store);
+  if (!clubs) displays.set(store, clubs = new Map());
+  if (!clubs.has(clubId)) clubs.set(clubId, {});
+  return clubs.get(clubId);
+}
+
+// Serialize manual changes behind schedule promotion; concurrent TVs share one read.
+export async function readClubDisplay(store, clubId, now = new Date(), manual) {
+  const slot = displaySlot(store, clubId);
+  const previous = slot.pending;
+  if (!manual && previous) return previous;
+  const minute = Math.floor(now.getTime()/60000);
+  if (!manual && slot.minute === minute && now.getTime() >= slot.at && now.getTime()-slot.at < 900) return slot.program;
+  const pending = (async () => {
+    if (manual) {
+      await previous?.catch(() => undefined);
+      await store.setActiveProgram(clubId, manual);
+      slot.at = undefined;
+      return manual;
+    }
+    const state = store.getDisplaySchedule
+      ? await store.getDisplaySchedule(clubId, slot.revision)
+      : await store.getClubState?.(clubId);
+    if (!state?.unchanged) {
+      slot.payload = state?.payload;
+      slot.revision = state?.revision;
+    }
+    // Time may change even if the schedule revision is identical.
+    const candidate = findScheduledLiveDisplayCandidate(slot.payload, now);
+    let program = await store.getActiveProgram(clubId);
+    if (shouldPromoteScheduledDisplay(candidate, program)) {
+      program = scheduledActivatedProgram(candidate);
+      await store.setActiveProgram(clubId, program);
+    }
+    Object.assign(slot,{minute,at:now.getTime(),program});
+    return program;
+  })();
+  slot.pending = pending;
+  try { return await pending; } finally { if (slot.pending === pending) slot.pending = null; }
+}
 
 const scheduledDemoProgram = async env => {
   const envelope = env.STATE_STORE
@@ -1949,6 +1987,14 @@ const handleApi = async (request, env, url) => {
     'Expires': '0'
   };
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+  // Bound telemetry DB consumers independently of manual coach commands.
+  const telemetry = env.STATE_STORE && /^\/api\/live-display\/[^/]+\/(commands|status)$/.test(url.pathname)
+    && (request.method === 'GET' || request.method === 'PUT');
+  if (telemetry) {
+    const count = remoteReads.get(env.STATE_STORE) || 0;
+    if (count >= 2) return new Response(null,{status:429,headers:{...headers,'Retry-After':'2','Cache-Control':'no-store'}});
+    remoteReads.set(env.STATE_STORE, count + 1);
+  }
   try {
     const clubId = env.CLUB_ID || 'baly-wellness';
     const getIdentity = async ({ allowIncomplete = false, allowViewer = false } = {}) => {
@@ -2587,13 +2633,9 @@ const handleApi = async (request, env, url) => {
     }
     if (url.pathname === '/api/live-display/active' && request.method === 'GET') {
       const targetClubId = env.CLUB_ID || 'baly-wellness';
-      const scheduled = await scheduledProgramForClub(env, targetClubId);
-      let program = env.STATE_STORE ? await env.STATE_STORE.getActiveProgram(targetClubId) : liveDisplayState.program;
-      if (shouldPromoteScheduledDisplay(scheduled, program)) {
-        program = scheduledActivatedProgram(scheduled);
-        if (env.STATE_STORE) await env.STATE_STORE.setActiveProgram(targetClubId, program);
-        else liveDisplayState.program = program;
-      }
+      const program = env.STATE_STORE ? await readClubDisplay(env.STATE_STORE, targetClubId) : liveDisplayState.program;
+      if (program?.displayRevision && url.searchParams.get('known') === program.displayRevision)
+        return json({ unchanged:true }, 200, liveDisplayHeaders);
       return program ? json({ program }, 200, liveDisplayHeaders) : new Response(null, { status: 204, headers: liveDisplayHeaders });
     }
     if (url.pathname === '/api/live-display/active' && request.method === 'PUT') {
@@ -2602,7 +2644,7 @@ const handleApi = async (request, env, url) => {
       const body = await request.json();
       if (!body?.program?.id) return json({ message: 'Invalid program' }, 400, headers);
       const program = manuallyActivatedProgram(body.program);
-      if (env.STATE_STORE) await env.STATE_STORE.setActiveProgram(env.CLUB_ID || 'baly-wellness', program);
+      if (env.STATE_STORE) await readClubDisplay(env.STATE_STORE, clubId, new Date(), program);
       else liveDisplayState.program = program;
       return json({ ok: true, programId: program.id, displayRevision: program.displayRevision }, 200, liveDisplayHeaders);
     }
@@ -3428,6 +3470,8 @@ const handleApi = async (request, env, url) => {
     console.error('API request error', error instanceof Error ? error.message : error);
     if (error?.message === 'RIVHIT_RECURRING_PENDING') return json({ code: 'RIVHIT_RECURRING_PENDING', message: 'הקמת הוראת הקבע עדיין לא אושרה ברווחית. מתבצעות בדיקות חוזרות; אין לבצע תשלום נוסף.' }, 409, headers);
     return json({ message: 'שירות השרת אינו זמין כרגע. נסו שוב מאוחר יותר.' }, 502, headers);
+  } finally {
+    if (telemetry) remoteReads.set(env.STATE_STORE, remoteReads.get(env.STATE_STORE) - 1);
   }
 };
 

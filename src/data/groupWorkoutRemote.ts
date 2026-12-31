@@ -1,4 +1,5 @@
 import { isPagesDemoMode } from './appMode';
+import { displayPoll } from './displayPoll';
 
 export type GroupWorkoutRemoteAction = 'PAUSE' | 'RESUME' | 'ADD_REST' | 'NEXT_STEP' | 'RESET';
 
@@ -54,26 +55,44 @@ export const subscribeToGroupWorkoutCommands = (programId: string, callback: (co
   };
   window.addEventListener('storage', handleStorage);
   const base = apiBase();
-  const poll = base ? window.setInterval(async () => {
-    try {
-      const response = await fetch(`${base}${apiPath()}/${encodeURIComponent(programId)}/commands`, { cache: 'no-store' });
-      if (!response.ok) return;
+  const poll = base ? displayPoll(async signal => {
+      const response = await fetch(`${base}${apiPath()}/${encodeURIComponent(programId)}/commands`, { cache: 'no-store',signal });
+      if (!response.ok) throw Error('commands');
       const command = await response.json() as GroupWorkoutRemoteCommand | null;
-      if (command?.id && command.id !== lastRemoteId) {
+      if (!signal.aborted && command?.id && command.id !== lastRemoteId) {
         lastRemoteId = command.id;
         callback(command);
       }
-    } catch { /* Local storage remains available as a fallback. */ }
   }, 700) : undefined;
-  return () => { window.removeEventListener('storage', handleStorage); if (poll) window.clearInterval(poll); };
+  return () => { window.removeEventListener('storage', handleStorage); poll?.(); };
 };
+
+const sending = new Map<string,GroupWorkoutLiveStatus>();
+async function sendLatest(base:string, status:GroupWorkoutLiveStatus) {
+  const id=status.programId;
+  const controller=new AbortController();
+  const timer=window.setTimeout(()=>controller.abort(),8000);
+  let failed=false;
+  try {
+    const result=await fetch(`${base}${apiPath()}/${encodeURIComponent(id)}/status`, {
+      method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(status),signal:controller.signal
+    });
+    failed=!result.ok;
+  } catch { failed=true; }
+  finally { window.clearTimeout(timer); }
+  if(failed) await new Promise(resolve=>window.setTimeout(resolve,3000));
+  const latest=sending.get(id);
+  if(latest && latest!==status) void sendLatest(base,latest);
+  else sending.delete(id);
+}
 
 export const publishGroupWorkoutStatus = (status: GroupWorkoutLiveStatus) => {
   localStorage.setItem(statusKey(status.programId), JSON.stringify(status));
   const base = apiBase();
-  if (base) void fetch(`${base}${apiPath()}/${encodeURIComponent(status.programId)}/status`, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(status)
-  }).catch(() => undefined);
+  if (!base) return;
+  const busy=sending.has(status.programId);
+  sending.set(status.programId,status);
+  if(!busy) void sendLatest(base,status);
 };
 
 export const getGroupWorkoutStatus = (programId: string): GroupWorkoutLiveStatus | undefined => {
@@ -92,11 +111,12 @@ export const subscribeToGroupWorkoutStatus = (programId: string, callback: (stat
   };
   window.addEventListener('storage', handleStorage);
   const base = apiBase();
-  const poll = base ? window.setInterval(async () => {
-    try {
-      const response = await fetch(`${base}${apiPath()}/${encodeURIComponent(programId)}/status`, { cache: 'no-store' });
-      if (response.ok) callback(await response.json());
-    } catch { /* Local storage remains available as a fallback. */ }
+  const poll = base ? displayPoll(async signal => {
+    const response = await fetch(`${base}${apiPath()}/${encodeURIComponent(programId)}/status`, { cache:'no-store',signal });
+    if(!response.ok) throw Error('status');
+    if(response.status===204) return;
+    const data=await response.json();
+    if(!signal.aborted) callback(data);
   }, 1000) : undefined;
-  return () => { window.removeEventListener('storage', handleStorage); if (poll) window.clearInterval(poll); };
+  return () => { window.removeEventListener('storage', handleStorage); poll?.(); };
 };

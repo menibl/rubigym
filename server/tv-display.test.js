@@ -1,7 +1,88 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
-import worker, { findScheduledLiveDisplayProgram, shouldPromoteScheduledDisplay } from './index.js';
+import worker, { readClubDisplay, findScheduledLiveDisplayProgram, shouldPromoteScheduledDisplay } from './index.js';
+import {runInNewContext} from 'node:vm';
+
+test('50 TVs share reads; edits, manual selection and consecutive sessions switch without revision churn', async()=>{
+  let queries=0, loads=0, revision=1, active;
+  const programs=['17:00','18:00'].map((time,i)=>({id:'group'+i,status:'PUBLISHED',sessionDate:'2026-12-31',sessionTime:time,updatedAt:'v1'}));
+  const store={
+    async getClubState(){throw Error('unexpected full read');},
+    async getDisplaySchedule(id, known){
+      queries++;
+      if(known===revision)return {unchanged:true};
+      loads++;
+      return {revision,payload:{groupWorkoutPrograms:structuredClone(programs)}};
+    },
+    async getActiveProgram(){return active;},
+    async setActiveProgram(id,p){active=p;}
+  };
+  const t=Date.parse('2026-12-31T17:59:00+02:00');
+  const read=(ms,manual)=>readClubDisplay(store,'club',new Date(t+ms),manual);
+  for(let second=0;second<60;second++){
+    const results=await Promise.all(Array.from({length:50},()=>read(second*1000)));
+    assert.ok(results.every(p=>p.id==='group0'));
+  }
+  assert.equal(queries,60); assert.equal(loads,1);
+  const manual={id:'manual',displayActivation:'MANUAL',displayActivatedMinute:active.displayActivatedMinute};
+  await Promise.all([read(59950),read(59951,manual)]);
+  assert.equal((await read(59999)).id,'manual');
+  assert.equal((await read(60000)).id,'group1');
+  assert.equal(loads,1);
+  programs[1].updatedAt='v2'; revision++;
+  assert.equal((await read(61000)).updatedAt,'v2');
+  assert.equal(loads,2);
+});
+
+test('TV holds the last program on timeout, suppresses overlap and backs off before recovery',async()=>{
+  const intervals={},requests=[],app={};
+  let now=10000;
+  class Clock extends Date {static now(){return now;}}
+  class Xhr {
+    open(method,url){this.url=url;}
+    setRequestHeader(){}
+    send(){requests.push(this);}
+    finish(data){this.status=200;this.readyState=4;this.responseText=JSON.stringify(data);this.onreadystatechange();}
+  }
+  const window={location:{hostname:'test',origin:'https://test.invalid'},setInterval(fn,ms){intervals[ms]=fn;}};
+  const document={getElementById:id=>id==='tv-app'?app:null};
+  runInNewContext(await readFile(new URL('../public/tv-display.js',import.meta.url),'utf8'),{window,document,XMLHttpRequest:Xhr,Date:Clock});
+  const poll=intervals[1000];
+  poll();poll();assert.equal(requests.length,1);
+  requests[0].finish({program:{id:'a',title:'fixture-first',exercises:[{name:'fixture-first'}],displayRevision:'r1'}});
+  assert.match(app.innerHTML,/fixture-first/);
+  poll();const pending=requests.at(-1);
+  assert.match(pending.url,/known=r1/);
+  pending.ontimeout();pending.onerror();poll();
+  assert.equal(requests.at(-1),pending);
+  assert.match(app.innerHTML,/fixture-first/);
+  now+=2100;poll();requests.at(-1).finish({program:{id:'b',title:'fixture-next',exercises:[{name:'fixture-next'}],displayRevision:'r2'}});
+  assert.match(app.innerHTML,/fixture-next/);
+});
+
+test('slow telemetry is bounded while authorized calendar reads still succeed', async()=>{
+  let release;
+  const pending=new Promise(resolve=>{release=resolve;});
+  const store={
+    getCommand:()=>pending, getStatus:()=>pending,
+    getSession:async()=>({club_id:'test',user_id:'staff'}),
+    getAccount:async()=>({user_id:'staff',role:'COACH'}),
+    getClubStateAccess:async()=>({revision:1,user_exists:true})
+  };
+  const get=path=>worker.fetch(new Request('https://balywellness.test/api/'+path,
+    {headers:{Cookie:'baly_session=fixture'}}),{STATE_STORE:store,CLUB_ID:'test'});
+  const slow=[get('live-display/p/commands'),get('live-display/p/status')];
+  await new Promise(resolve=>setImmediate(resolve));
+  try {
+    assert.equal((await get('live-display/p/status')).status,429);
+    const calendar=await get('bookings/calendar-view?sinceRevision=1');
+    assert.equal(calendar.status,200);
+    assert.equal((await calendar.json()).unchanged,true);
+  } finally {release({id:'fixture'});}
+  for(const response of await Promise.all(slow)) assert.equal(response.status,200);
+  assert.equal((await get('live-display/p/status')).status,200);
+});
 
 const createEnv = () => {
   const requestedPaths = [];

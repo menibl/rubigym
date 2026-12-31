@@ -25,14 +25,15 @@ export const activateClubDisplay = async (program: GroupWorkoutProgram) => {
   });
   if (!response.ok) throw new Error('לא ניתן לעדכן את מסך המועדון.');
 };
-export const getActiveClubDisplay = async (): Promise<GroupWorkoutProgram | undefined> => {
+export const getActiveClubDisplay = async (previous?:GroupWorkoutProgram,signal?:AbortSignal): Promise<GroupWorkoutProgram | undefined> => {
   const base = apiBase();
   if (!base) return undefined;
-  const response = await fetch(`${base}${apiPath()}/active?_tv=${Date.now()}`, { cache: 'no-store' });
-  if (response.status === 204 || response.status === 404) return undefined;
+  const known = previous?.displayRevision ? '&known='+encodeURIComponent(previous.displayRevision) : '';
+  const response = await fetch(`${base}${apiPath()}/active?_tv=${Date.now()}${known}`, { cache: 'no-store',signal });
+  if (response.status === 204) return undefined;
   if (!response.ok) throw new Error('מסך המועדון אינו זמין כרגע.');
   const result = await response.json();
-  return result.program as GroupWorkoutProgram | undefined;
+  return result.unchanged ? previous : result.program as GroupWorkoutProgram | undefined;
 };
 
 export const syncClubDisplaySchedule = async (programs: GroupWorkoutProgram[]) => {

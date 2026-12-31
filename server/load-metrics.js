@@ -20,6 +20,8 @@ export function startLoadMetrics(store) {
     const at = performance.now();
     const route = url?.split('?', 1)[0];
     const key = route === '/api/state' ? 'state' : route === '/api/bookings/calendar-view' ? 'calendar'
+      : route === '/api/live-display/active' ? 'tvActive'
+      : route?.startsWith('/api/live-display/') ? 'tvRemote'
       : route === '/healthz' ? 'health' : 'other';
     res.once('close', () => {
       const b = buckets[key] ??= {count:0, slow:0, maxMs:0, serverErrors:0, aborted:0};
