@@ -868,6 +868,7 @@ export default function App() {
   ) => (
     <CoachDashboard
       key={`${activeUser.id}-${mode}-${initialPlanningTab}`}
+      reportPayments={payments}
       users={users}
       sessions={sessions}
       openGymSessions={openGymSessions}

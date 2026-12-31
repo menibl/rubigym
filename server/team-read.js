@@ -1,4 +1,5 @@
 import {staffConnection} from './staff-connection.js';
+import {memberReport} from '../shared/club-report.js';
 import {editCatalog, prepareEdit, reviewEdit} from './manager-edit.js';
 import {createReadConnection} from './connect-read.js';
 import {isCancelledOccurrence} from '../shared/scheduled-occurrence.js';
@@ -12,7 +13,7 @@ const profiles = {
 const descriptions={
   read_day:'Daily timetable and registration counts, including Open Gym. Missing assignment does not imply no draft.',
   read_roster:'Registered and waiting names for one date and time. Return simultaneous classes separately.',
-  read_members:'Recorded membership status and plans. Filter by exact name or recorded status; offset pages of 30.',
+  read_members:'Recorded status, primary contract-aware expiry and per-plan recurring status. Use expired_without_active_contract for expired memberships, not profile_expiry. Filter by exact name or recorded status; offset pages of 30.',
   read_family:'Family names and payer flag by unique exact member name.',
   read_my_programs:'My approved assigned training plans only.'
 };
@@ -50,10 +51,13 @@ export function project(data,profile,id,name,args,editing=false){
       return {members:typeof family==='string'&&family.trim()?members.filter(u=>u.familyId===family)
         .map(u=>({name:text(u.name),payer:u.isFamilyPayer===true})):[]};
     }
-    return {total:found.length,members:found.slice(offset,offset+30).map(u=>({name:text(u.name),
+    return {total:found.length,members:found.slice(offset,offset+30).map(u=>{
+      const report=memberReport(u);
+      return {name:text(u.name),
       ...(editing&&profile==='manager'&&args.name&&found.length===1?{member_id:u.id}:{}),
       primary:text(u.membershipType),secondary:(u.secondaryMemberships||[]).map(text),
-      status:text(u.membershipStatus),expiry:dateOk(u.membershipExpiry)?u.membershipExpiry:null,exclusive:u.membershipExpiryExclusive===true}))};
+      status:text(u.membershipStatus),expiry:report.expiry,exclusive:report.exclusive,profile_expiry:report.recorded,
+      expired_without_active_contract:report.expired&&!report.active,plans:report.plans.map(p=>({...p,type:text(p.type)}))};})};
   }
   if(!dateOk(args.date)||('time' in args&&(typeof args.time!=='string'||!new RegExp(properties.time.pattern).test(args.time))))return null;
   const names=new Map(members.map(u=>[u.id,text(u.name)]));

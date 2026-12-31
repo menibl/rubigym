@@ -41,6 +41,7 @@ import { CoachDashboard } from './CoachDashboard';
 import { CoachExceptionArrivalPanel } from './CoachExceptionArrivalPanel';
 import { InvoiceDescriptionSettings } from './InvoiceDescriptionSettings';
 import { uniquePayments } from '../../shared/payment-ledger.js';
+import {ClubReport,MonthlyReceipts} from './ClubReport';
 import { FinanceSummary } from './FinanceSummary';
 import { AdminFullFinanceSync } from './AdminFullFinanceSync';
 import {
@@ -192,7 +193,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   activeUser
 }) => {
   const displayedPayments = uniquePayments(payments) as Payment[];
-  const [activeTab, setActiveTab] = useState<'sessions' | 'users' | 'programs' | 'records' | 'penalties' | 'payments' | 'announcements' | 'settings' | 'discounts'>('sessions');
+  const [activeTab, setActiveTab] = useState<'report' | 'sessions' | 'users' | 'programs' | 'records' | 'penalties' | 'payments' | 'announcements' | 'settings' | 'discounts'>('sessions');
   const [editingTraineeId, setEditingTraineeId] = useState<string | null>(null);
   const [familyPayerEditorId, setFamilyPayerEditorId] = useState<string | null>(null);
   const currentPlans = (settings.membershipPlans?.length ? settings.membershipPlans : DEFAULT_MEMBERSHIP_PLAN_CONFIGS).filter(plan => plan.active && plan.id !== MembershipType.FAMILY_MEMBERSHIP);
@@ -908,6 +909,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </span>
             )}
           </button>
+          <button type="button" onClick={()=>setActiveTab('report')} aria-pressed={activeTab==='report'} className="rounded-lg px-3 py-2 text-sm font-bold text-amber-200 aria-pressed:bg-slate-700">מצב המתאמנים</button>
           <button
             onClick={() => setActiveTab('payments')}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
@@ -1737,8 +1739,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         )}
 
         {/* TAB 4: PAYMENTS LEDGER */}
+        {activeTab==='report' && <ClubReport users={users} payments={payments} plans={membershipPlans} manager/>}
         {activeTab === 'payments' && (
           <div className="space-y-6">
+            <MonthlyReceipts payments={payments}/>
             <section className="rounded-2xl border border-amber-300/40 bg-slate-950 p-4 text-white shadow-lg" aria-labelledby="billing-management-title">
               <AdminFullFinanceSync />
               <details className="mt-3"><summary className="cursor-pointer font-black">ניהול חיובים ומנויים — כלים ופעולות</summary>

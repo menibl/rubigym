@@ -4,6 +4,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
+import {ClubReport} from './ClubReport';
 import { WeeklyCalendar } from './WeeklyCalendar';
 import { ExerciseWorkingValues } from './ExerciseWorkingValues';
 import { savePersonalBooking } from '../data/clubServer';
@@ -85,6 +86,7 @@ import {
 
 interface CoachDashboardProps {
   users: User[];
+  reportPayments?: import('../types').Payment[];
   sessions: TrainingSession[];
   openGymSessions?: OpenGymSession[];
   blackPoints: BlackPoint[];
@@ -125,6 +127,7 @@ interface CoachDashboardProps {
 
 export const CoachDashboard: React.FC<CoachDashboardProps> = ({
   users,
+  reportPayments=[],
   sessions,
   openGymSessions = [],
   blackPoints,
@@ -168,6 +171,7 @@ export const CoachDashboard: React.FC<CoachDashboardProps> = ({
   const [groupProgramId, setGroupProgramId] = useState('');
   const [groupProgramAudience, setGroupProgramAudience] = useState('');
   const [workoutPlanningRoute, setWorkoutPlanningRoute] = useState<WorkoutPlanningRoute | 'PERSONAL_BUILDER' | 'GROUP_BUILDER' | 'PDF_LIBRARY'>('HOME');
+  const [showReport,setShowReport]=useState(false);
   const [nutritionPlanningSelecting, setNutritionPlanningSelecting] = useState(initialPlanningTab === 'nutrition');
 
   useEffect(() => {
@@ -1249,9 +1253,14 @@ export const CoachDashboard: React.FC<CoachDashboardProps> = ({
     <button onClick={() => setCoachMode('PLANNING')} className={`min-h-12 rounded-xl px-4 py-3 text-sm font-black transition ${coachMode === 'PLANNING' ? 'bg-slate-900 text-white shadow-md' : 'bg-slate-100 text-slate-600'}`}><BookOpen size={16} className="ml-2 inline" />תכנון</button>
   </div>;
 
+  if (coachMode === 'TRAINING' && activeUser.role===UserRole.COACH && showReport) {
+    return <div dir="rtl"><button type="button" className="p-3 text-amber-300" onClick={()=>setShowReport(false)}>חזרה לאימונים</button>
+      <ClubReport users={users} payments={reportPayments} plans={settings.membershipPlans}/></div>;
+  }
   if (coachMode === 'TRAINING') {
     return <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50 shadow-md" id="coach-dashboard">
       {modeSwitcher}
+      {activeUser.role===UserRole.COACH && <button type="button" className="m-3 rounded-xl bg-slate-900 p-3 text-amber-200" onClick={()=>setShowReport(true)}>מצב המתאמנים</button>}
       <CoachTrainingMode
         activeUser={activeUser}
         users={users}
