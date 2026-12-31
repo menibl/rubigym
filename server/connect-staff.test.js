@@ -93,7 +93,8 @@ for(const profile of ['manager','coach','calendar_viewer','manager-edit']){
       const renewed=await (await renew(issued.refresh_token)).json();
       assert.equal((await rpc(issued.access_token)).status,401);
       const list=(await (await rpc(renewed.access_token)).json()).result.tools;
-      assert.equal(list.length,edit?10:profile==='manager'?4:2);
+      assert.equal(list.length,edit?11:profile==='manager'?5:profile==='coach'?3:2);
+      assert.equal(list.find(t=>t.name==='read_club_report')?.annotations.readOnlyHint,profile==='calendar_viewer'?undefined:true);
       assert.equal(list.filter(t=>!t.annotations.readOnlyHint).length,edit?6:0);
       assert.equal(list.some(t=>t.name==='prepare_personal_workout'),edit);
       const propose=async(args)=> (await (await rpc(renewed.access_token,'tools/call',{name:'prepare_announcement',arguments:args})).json());

@@ -2,7 +2,7 @@ import React, {useMemo,useState} from 'react';
 import {ContractAudit,auditLabels} from './ContractAudit';
 import type {Payment,User} from '../types';
 import {clubDate} from '../../shared/membership-calendar.js';
-import {reportRows,monthReport,receipts} from '../../shared/club-report.js';
+import {reportRows,monthReport,receipts,reportCategories} from '../../shared/club-report.js';
 
 const money = (n:number) => (n/100).toLocaleString('he-IL',{style:'currency',currency:'ILS'});
 const date = (d?:string|null) => d ? d.split('-').reverse().join('/') : '—';
@@ -24,22 +24,8 @@ export function ClubReport({users,payments,plans,manager=false,onEdit,pendingMan
     return total+' אימונים נרכשו'+(unknown?' · '+unknown+' רכישות ללא כמות':'');
   };
   const categories: [string,string,(r:typeof rows[number])=>boolean][]=[
-    ['all','השלימו הרשמה',r=>r.complete],['incomplete','התחילו ולא סיימו',r=>!r.complete],
-    ['open','Open Gym',r=>r.types.some(t=>['OPEN_GYM','OPEN_GYM_WITH_PLAN','OPEN_MONTHLY','OPEN_ANNUAL','OPEN_PUNCH_CARD'].includes(t))],
-    ['group','קבוצתי',r=>r.types.some(t=>['CORE_GROUPS','GROUP_MONTHLY','GROUP_ANNUAL','DEDICATED_GROUP_HALF_YEAR'].includes(t))],
-    ['once','נוער פעם בשבוע',r=>r.types.includes('YOUTH_ONCE_WEEKLY')],
-    ['twice','נוער פעמיים בשבוע',r=>r.types.includes('YOUTH_TWICE_WEEKLY')],
-    ['personal','רוכשי אימון אישי',r=>r.personal.buyer],['duo','רוכשי אימון זוגי',r=>r.duo.buyer],
-    ['active','הוראת קבע פעילה',r=>r.active],
-    ['unpaid','לבדיקת הסדרת תשלום',r=>r.unpaid],
-    ['unverified','חסר תיעוד אישור הוראה',r=>r.unverified],
-    ['requests','בקשות ללא מזהה הוראה',r=>pendingMandateUsers.includes(r.user.id)],
+    ...reportCategories(pendingMandateUsers,today),
     ...Object.entries(auditLabels).filter(()=>Object.keys(audit).length>0).map(([key,title]):[string,string,(r:typeof rows[number])=>boolean]=>[key,title,r=>audit[r.user.id]?.includes(key)??false]),
-    ['expired','פג תוקף ללא הוראה פעילה',r=>r.expired&&!r.active],
-    ['failed','כשל חיוב',r=>r.failed],['pending','ממתינים לחיוב ראשון',r=>r.pending],
-    ['frozen','מוקפאים',r=>r.frozen],['cancelled','בוטלו',r=>r.cancelled],
-    ['review','לבירור',r=>r.review],
-    ['audit','פעילים עם תאריך פרופיל שעבר',r=>r.user.membershipStatus==='ACTIVE'&&!!r.recorded&&(r.recorded<today||(r.recorded===today&&!!r.user.membershipExpiryExclusive))],
   ];
   const selected=categories.find(([key])=>key===filter)!;
   const matches=(key:string,match:typeof selected[2])=>rows.filter(r=>(key==='incomplete'||r.complete)&&match(r));
