@@ -3,6 +3,8 @@ import {membershipFrozenOn} from './freeze-access.js';
 import {validReminderDate} from './payment-reminder-policy.js';
 import {uniquePayments} from './payment-ledger.js';
 import {isTestPayment} from './admin-trainees.js';
+import {familySelectedPlans} from './family-multiple-plans.js';
+import {paymentPending} from './registration-status.js';
 
 // Read-only. A billing period is not the term of the contract.
 export function memberReport(user, today = clubDate()) {
@@ -47,10 +49,59 @@ function dateOf(value, fallback) {
 export function receipts(payments) {
   return uniquePayments(payments.filter(p => !isTestPayment(p) && ['PAID','REFUNDED'].includes(p.status)))
     .filter(p => Number.isFinite(p.amount) && p.amount > 0)
-    .map(p => ({payer:p.traineeId, name:p.traineeName, cents:Math.round(p.amount*100),
+    .map(p => ({payer:p.traineeId, name:p.traineeName, cents:Math.round(p.amount*100), lines:purchaseLines(p),
       date:dateOf(p.timestamp,p.date), refunded:p.status === 'REFUNDED',
       refundDate:p.status === 'REFUNDED' ? dateOf(p.refundedAt) : null,
       provider:p.provider === 'RIVHIT' || String(p.id).startsWith('payment-rivhit-')}));
+}
+
+function purchaseLines(p) {
+  if (p.purchaseBreakdown?.lines?.length) return p.purchaseBreakdown.lines.map(line => ({
+    id:line.memberId || p.traineeId, type:line.membershipType, quantity:line.quantity
+  }));
+  if (p.familyMemberPlans?.length) return p.familyMemberPlans
+    .filter(plan => !plan.participation || plan.participation === 'INCLUDED')
+    .flatMap(plan => familySelectedPlans(plan).map(item => ({
+      id:plan.memberId,type:item.membershipType,quantity:item.trainingSessionsCount
+    })));
+  return [{id:p.traineeId,type:p.membershipTypePurchased,quantity:p.sessionsPurchased}];
+}
+
+export function unresolvedOrders(users,checkouts,today=clubDate()){
+  const bound=new Set(users.flatMap(u=>Object.values(u.recurringMemberships||{}).map(c=>c?.orderId).filter(Boolean)));
+  const ids=new Set();
+  for(const c of checkouts){
+    if(c.cancelledAt||c.endsAt<=today||bound.has(c.orderId)||c.stage==='RESERVED'||c.recurringSaleId)continue;
+    if(!c.requestDispatchedAt&&!c.dispatchedAt)continue;
+    ids.add(c.userId);
+    for(const line of c.orderSnapshot?.gp||[])ids.add(line.memberId);
+  }
+  return [...ids].filter(Boolean);
+}
+
+export function reportRows(users,ledger,today = clubDate()) {
+  const paid = ledger.filter(p=>!p.refunded && p.date && p.date<=today);
+  const lines = paid.flatMap(p=>p.lines);
+  return users.filter(u=>u.role==='TRAINEE').map(user=>{
+    const report = memberReport(user,today);
+    const own = paid.filter(p=>p.payer===user.id);
+    const purchased = lines.filter(l=>l.id===user.id);
+    const sessions = type => {
+      const items=purchased.filter(l=>l.type===type);
+      const known=items.filter(l=>Number.isSafeInteger(l.quantity)&&l.quantity>0);
+      return {buyer:items.length>0, quantity:known.reduce((n,l)=>n+l.quantity,0), unknown:items.length-known.length};
+    };
+    const types=report.plans.map(p=>p.type);
+    const complete=!user.registrationIncomplete;
+    const contracts=Object.values(user.recurringMemberships || {}).filter(c=>c&&!c.cancelledAt&&c.endsAt>today);
+    const unverified=contracts.some(c=>['ACTIVE','PENDING_FIRST_CHARGE'].includes(c.status)&&(!c.seriesId||!c.approvedAt));
+    const unpaid=!user.offlinePaymentApproved && !report.active && !report.pending &&
+      (paymentPending(user)||user.membershipStatus==='DEBT'||report.failed||
+       (!own.length&&!purchased.length&&!report.cancelled&&!report.frozen));
+    return {user,...report,complete,unverified,unpaid,types,
+      personal:sessions('PERSONAL_TRAINING'),duo:sessions('DUO_TRAINING'),
+      count:own.length,last:own[0]?.date,total:own.reduce((n,p)=>n+p.cents,0)};
+  }).sort((a,b)=>String(a.user.name||'').localeCompare(String(b.user.name||''),'he'));
 }
 
 export function monthReport(rows, today = clubDate()) {

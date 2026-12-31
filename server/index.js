@@ -73,6 +73,7 @@ import { preservePaidWorkoutPlan } from '../shared/workout-gym-access.js';
 import { updateExerciseWorkingValues } from '../shared/exercise-working-values.js';
 import { sameProviderPayment } from '../shared/payment-ledger.js';
 import { financeSyncTasks } from './finance-reconciliation.js';
+import {auditTasks,inspectMandate} from './contract-audit.js';
 import {recordRecurringHistoryIssue,clearVerifiedHistoryIssue} from './recurring-history-issue.js';
 import {saveMembershipFreeze,saveMembershipCancellation,saveFreezeCancellation,previewFreezeBilling} from './membership-freeze.js';
 import {preserveFreezeFields} from '../shared/membership-freeze.js';
@@ -3203,6 +3204,27 @@ const handleApi = async (request, env, url) => {
           amount: item.orderSnapshot?.a, createdAt: item.dispatchedAt, stage: item.stage || 'LEGACY_UNKNOWN',
           canRelease: item.stage === 'RESERVED' && !item.requestDispatchedAt && !item.recurringSaleId && Date.now() - Date.parse(item.dispatchedAt) > 5 * 60000 }));
       return json({ ok: true, items }, 200, headers);
+    }
+    if (request.method === 'POST' && url.pathname === '/api/payments/rivhit/admin/contract-audit') {
+      const identity = await getIdentity();
+      if (identity?.account.role !== 'MANAGER' || identity.session.club_id !== (env.CLUB_ID || 'baly-wellness'))
+        return json({message:'בדיקה למנהל בלבד'},403,headers);
+      requirePaymentEnv(env);
+      const body = await request.json();
+      // Do not use loadClubState: profile repairs and financial reconciliation are not part of an audit.
+      const state = env.STATE_STORE.recurringClubs
+        ? (await env.STATE_STORE.recurringClubs(identity.session.club_id,true))[0]
+        : await env.STATE_STORE.getClubState(identity.session.club_id);
+      if (!state) return json({message:'הנתונים אינם זמינים'},503,headers);
+      const tasks = auditTasks(state.payload);
+      if (body.action==='list') return json({tasks},200,headers);
+      const task = body.action==='inspect' && tasks.find(t=>t.seriesId===body.seriesId);
+      if (!task) return json({message:'נדרשת בדיקה חדשה'},409,headers);
+      const providerFetch = env.RIVHIT_FETCH || fetch;
+      const signal = AbortSignal.timeout(18000);
+      const status = await inspectMandate(state.payload,task,env.PUBLIC_APP_URL,(path,data)=>
+        rivhitPost(path,data,{...env,RIVHIT_FETCH:(url,options)=>providerFetch(url,{...options,signal})}));
+      return json({status,ids:task.ids},200,headers);
     }
     if (request.method === 'POST' && url.pathname === '/api/payments/rivhit/admin/full-sync') {
       const identity = await getIdentity();

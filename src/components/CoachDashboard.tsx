@@ -87,6 +87,7 @@ import {
 interface CoachDashboardProps {
   users: User[];
   reportPayments?: import('../types').Payment[];
+  pendingMandateUsers?: string[];
   sessions: TrainingSession[];
   openGymSessions?: OpenGymSession[];
   blackPoints: BlackPoint[];
@@ -128,6 +129,7 @@ interface CoachDashboardProps {
 export const CoachDashboard: React.FC<CoachDashboardProps> = ({
   users,
   reportPayments=[],
+  pendingMandateUsers,
   sessions,
   openGymSessions = [],
   blackPoints,
@@ -1255,7 +1257,7 @@ export const CoachDashboard: React.FC<CoachDashboardProps> = ({
 
   if (coachMode === 'TRAINING' && activeUser.role===UserRole.COACH && showReport) {
     return <div dir="rtl"><button type="button" className="p-3 text-amber-300" onClick={()=>setShowReport(false)}>חזרה לאימונים</button>
-      <ClubReport users={users} payments={reportPayments} plans={settings.membershipPlans}/></div>;
+      <ClubReport users={users} payments={reportPayments} plans={settings.membershipPlans} pendingMandateUsers={pendingMandateUsers}/></div>;
   }
   if (coachMode === 'TRAINING') {
     return <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50 shadow-md" id="coach-dashboard">

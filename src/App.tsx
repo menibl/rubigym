@@ -48,6 +48,7 @@ import {
 } from './data/initialData';
 import { getAppBootstrap, getClubState, getClubStateIfChanged, type ClubStateEnvelope, loginWithPassword, loginWithPhone, logoutServerSession, registerFamilyMember, registerServerUser, requestPhoneCode, saveClubState, syncServerPushSubscription, updateServerPassword, verifyRegistrationPhone } from './data/clubServer';
 import { AdminDashboard } from './components/AdminDashboard';
+import {unresolvedOrders} from '../shared/club-report.js';
 import { CoachDashboard } from './components/CoachDashboard';
 import { ConnectPilot } from './components/ConnectPilot';
 import { AgentConsent } from './components/AgentConsent';
@@ -116,6 +117,7 @@ export default function App() {
   const [blackPoints, setBlackPoints] = useState<BlackPoint[]>(INITIAL_BLACK_POINTS);
   const [announcements, setAnnouncements] = useState<Announcement[]>(INITIAL_ANNOUNCEMENTS);
   const [payments, setPayments] = useState<Payment[]>(INITIAL_PAYMENTS);
+  const [pendingMandateUsers,setPendingMandateUsers]=useState<string[]>([]);
   const [messages, setMessages] = useState<Message[]>(INITIAL_MESSAGES);
   const [attendanceLogs, setAttendanceLogs] = useState<AttendanceLog[]>(INITIAL_ATTENDANCE);
   const [discountCodes, setDiscountCodes] = useState<DiscountCode[]>(INITIAL_DISCOUNT_CODES);
@@ -211,6 +213,7 @@ export default function App() {
     skipNextAutosaveRef.current = true;
     setSettings({ ...INITIAL_SETTINGS, ...((payload.settings as SystemSettings) || {}) });
     setUsers((payload.users as User[]) || []);
+    setPendingMandateUsers(unresolvedOrders(payload.users||[],payload.recurringCheckouts||[]));
     setSessions((payload.sessions as TrainingSession[]) || []);
     setOpenGymSessions((payload.openGymSessions as OpenGymSession[]) || []);
     setWorkoutPlans((payload.workoutPlans as WorkoutPlan[]) || []);
@@ -869,6 +872,7 @@ export default function App() {
     <CoachDashboard
       key={`${activeUser.id}-${mode}-${initialPlanningTab}`}
       reportPayments={payments}
+      pendingMandateUsers={pendingMandateUsers}
       users={users}
       sessions={sessions}
       openGymSessions={openGymSessions}
@@ -1069,6 +1073,7 @@ export default function App() {
 
           {activeUser.role === UserRole.MANAGER && workspaceView === 'CLUB_MANAGEMENT' && (
             <AdminDashboard
+              pendingMandateUsers={pendingMandateUsers}
               users={users}
               sessions={sessions}
               openGymSessions={openGymSessions}
