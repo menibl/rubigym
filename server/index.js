@@ -957,7 +957,7 @@ export const applyVerifiedPurchaseToUsers = (users, userId, order, amount, catal
   });
 };
 
-const persistVerifiedPurchase = async (env, order, payment, fallbackUserId) => {
+const persistVerifiedPurchase = async (env, order, payment, fallbackUserId, snapshot) => {
   if (!env.STATE_STORE || (order.d === 'REGISTRATION' && order.rc !== 1)) return;
   if (order.d === 'REGISTRATION' && !(await env.STATE_STORE.getClubState(env.CLUB_ID || 'baly-wellness'))?.payload?.users?.some(user => user.id === order.u)) return;
   if (order.d === 'REGISTRATION') order = { ...order, d: 'PRIMARY' };
@@ -967,7 +967,9 @@ const persistVerifiedPurchase = async (env, order, payment, fallbackUserId) => {
   const paymentId = `payment-rivhit-${payment.transactionId || payment.saleId || payment.paymentReference}`;
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const state = await env.STATE_STORE.getClubState(env.CLUB_ID || 'baly-wellness');
+    const club = env.CLUB_ID || 'baly-wellness';
+    const state = attempt === 0 && snapshot && await env.STATE_STORE.revisionMatches?.(club, snapshot.revision)
+      ? snapshot : await env.STATE_STORE.getClubState(club);
     if (!state) throw new Error('CLUB_STATE_MISSING');
     const user = (state.payload.users || []).find(candidate => candidate.id === userId);
     if (!user) throw new Error('PAYMENT_USER_NOT_FOUND');
@@ -986,7 +988,10 @@ const persistVerifiedPurchase = async (env, order, payment, fallbackUserId) => {
       const enrichedPayload = order.rc === 1
         ? applyRecurringMembershipEvent({ ...state.payload, payments: enriched }, order, payment)
         : { ...state.payload, payments: enriched };
-      if (JSON.stringify(enrichedPayload) === JSON.stringify(state.payload)) return;
+      // Compare only changed branches; unrelated images and booking ledgers retain identity.
+      if (Object.keys(enrichedPayload).every(key => enrichedPayload[key] === state.payload[key]
+        || JSON.stringify(enrichedPayload[key]) === JSON.stringify(state.payload[key]))
+        && Object.keys(enrichedPayload).length === Object.keys(state.payload).length) return;
       const saved = await env.STATE_STORE.putClubState(env.CLUB_ID || 'baly-wellness', enrichedPayload, state.revision);
       if (!saved.conflict) return;
       continue;
@@ -1138,7 +1143,10 @@ export async function inspectRecurringCheckout(env, checkout) {
   if(await recordRecurringHistoryIssue(env.STATE_STORE,clubId,{payload:state.payload,userId:current.userId,seriesId,details,history,appUrl:env.PUBLIC_APP_URL}))state = await env.STATE_STORE.getClubState(clubId);
   const prepared = prepareRecurringIdSync({ payload: state.payload, userId: current.userId, seriesId, details, history, appUrl: env.PUBLIC_APP_URL });
   if (prepared.payments.length) {
-    for (const payment of prepared.payments) await persistVerifiedPurchase(env, prepared.order, { ...payment, recoveryDiscountUnknown: prepared.discountUnknown });
+    for (const payment of prepared.payments) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      await persistVerifiedPurchase(env, prepared.order, { ...payment, recoveryDiscountUnknown: prepared.discountUnknown }, undefined, state);
+    }
     if(state.payload.users.some(user=>Object.values(user.recurringMemberships || {}).some(c=>c.seriesId===seriesId && c.billingIssue))) {
       const through=prepared.payments.map(p=>p.historyTimestamp).filter(Boolean).sort().at(-1);
       await clearVerifiedHistoryIssue(env.STATE_STORE,clubId,seriesId,through);
@@ -2187,7 +2195,9 @@ const handleApi = async (request, env, url) => {
       }
       const existingAccount = await env.STATE_STORE.getAccountByLogin(clubId, phone);
       if (existingAccount?.role === CALENDAR_VIEWER) return json({ message: 'חשבון צפייה נכנס בשם משתמש וסיסמה בלבד.' }, 403, headers);
-      const existingState = await loadClubState(clubId);
+      // An indexed account already determines the response. Verification still
+      // reloads the authoritative profile before issuing a session.
+      const existingState = existingAccount ? null : await loadClubState(clubId);
       const existingUser = userForPhone(existingState, phone, existingAccount);
       if (existingUser?.role === CALENDAR_VIEWER) return json({ message: 'חשבון צפייה נכנס בשם משתמש וסיסמה בלבד.' }, 403, headers);
       if (purpose === 'LOGIN' && !existingAccount && !existingUser) {

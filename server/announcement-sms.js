@@ -112,12 +112,15 @@ export async function sendAnnouncementSms(store, env, sendSms = sendPulseemSms, 
   if (!store || !env.PULSEEM_API_KEY || !env.PULSEEM_FROM_NUMBER) return;
   for (const club of await (store.pendingSmsClubs?.() ?? store.getAllClubStates())) {
     if (club.ids?.length === 0) continue;
-    const state = await store.getClubState(club.club_id);
-    const jobs = (state?.payload?.announcementSmsDeliveries || []).filter(item => item.status === 'PENDING').slice(0, 20);
+    const jobs = store.pendingSmsJobs ? await store.pendingSmsJobs(club.club_id)
+      : ((await store.getClubState(club.club_id))?.payload?.announcementSmsDeliveries || []).filter(item => item.status === 'PENDING').slice(0, 20);
     const dispatch = async job => {
-      const latest = await store.getClubState(club.club_id);
-      if (!latest?.payload.announcements?.some(item => item.id === job.announcementId)
-        || !latest.payload.users?.some(item => item.id === job.userId)) {
+      const latest = store.smsAudienceExists ? null : await store.getClubState(club.club_id);
+      const eligible = store.smsAudienceExists
+        ? await store.smsAudienceExists(club.club_id, job.announcementId, job.userId)
+        : latest?.payload.announcements?.some(item => item.id === job.announcementId)
+          && latest.payload.users?.some(item => item.id === job.userId);
+      if (!eligible) {
         await updateDelivery(store, club.club_id, job.id, 'CANCELLED'); return;
       }
       const reference = announcementProviderReference(job);
