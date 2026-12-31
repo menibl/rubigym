@@ -1,9 +1,15 @@
-import {useSyncExternalStore} from 'react';
+import {useEffect, useState, useSyncExternalStore} from 'react';
 import {connectionRecovery} from '../data/connectionRecovery';
 
 export function ConnectionRecoveryNotice(){
   const state=useSyncExternalStore(connectionRecovery.subscribe,connectionRecovery.getSnapshot,connectionRecovery.getSnapshot);
-  if(!state.problem)return state.delayed?
+  const [persistent,setPersistent]=useState(false);
+  useEffect(()=>{
+    if(!state.delayed || state.problem){setPersistent(false);return;}
+    const timer=window.setTimeout(()=>setPersistent(true),5000);
+    return ()=>window.clearTimeout(timer);
+  },[state.delayed,state.problem]);
+  if(!state.problem)return state.delayed && persistent?
     <aside className="sync-status" dir="rtl">
       <span role="status">הסנכרון מתעכב. הנתונים עשויים להיות לא מעודכנים.</span>
       <button type="button" onClick={()=>connectionRecovery.dismiss()}>סגירה</button>
