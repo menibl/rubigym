@@ -2717,6 +2717,12 @@ const handleApi = async (request, env, url) => {
       const identity = await getIdentity({ allowViewer: true });
       if (!identity) return json({ message: 'יש להתחבר מחדש.' }, 401, headers);
       if (!['MANAGER','COACH',CALENDAR_VIEWER].includes(identity.account.role)) return json({ message: 'אין הרשאה לצפות ביומן הצוות.' }, 403, headers);
+      // Same request, fresh revision from the authorization query. Never cache identities.
+      if (identity.stateAccess?.user_exists && identity.stateAccess.revision != null
+        && String(identity.stateAccess.revision) === url.searchParams.get('sinceRevision')) {
+        return json({ unchanged: true, revision: Number(identity.stateAccess.revision), serverTime: new Date().toISOString() },
+          200, { ...headers, 'Cache-Control': 'private, no-store' });
+      }
       const state = env.STATE_STORE.getCalendarSnapshot
         ? await env.STATE_STORE.getCalendarSnapshot(identity.session.club_id, url.searchParams.get('sinceRevision')) : await loadClubState(identity.session.club_id);
       if (!state) return json({ message: 'היומן אינו זמין.' }, 503, headers);

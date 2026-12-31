@@ -233,6 +233,7 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
   };
   return {
     supportsAtomicAccountIdentitySync: true,
+    poolStats: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
     agents:agentStore(pool),
     staffGrants:Object.fromEntries(['MANAGER','COACH','CALENDAR_VIEWER'].map(role=>[role,agentStore(pool,role)])),
     async changeRemoteBooking(clubId, actorId, input, expectedRevision, grant) {

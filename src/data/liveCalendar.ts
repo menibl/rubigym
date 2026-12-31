@@ -6,18 +6,21 @@ export function createCalendarFeedStore(load = getCalendarFeed, visible = () => 
   let state: { feed: CalendarFeed | null; error: string; updatedAt: number } = { feed: null, error: '', updatedAt: 0 };
   let running = false, generation = 0, timer: ReturnType<typeof setInterval> | undefined, controller: AbortController | undefined;
   const listeners = new Set<() => void>();
+  let failures = 0, nextAttempt = 0;
   const emit = () => listeners.forEach(listener => listener());
   const refresh = async (force = false) => {
-    if (running || (!force && !visible()) || !listeners.size) return;
+    if (running || (!force && (!visible() || Date.now() < nextAttempt)) || !listeners.size) return;
     running = true; const currentGeneration = generation; const requestController = new AbortController(); controller = requestController;
     const timeout = setTimeout(() => requestController.abort(), 10000);
     try {
       const next = await load(state.feed?.revision, requestController.signal);
       if (currentGeneration !== generation) return;
+      failures = nextAttempt = 0;
       state = { feed: next.unchanged && state.feed ? { ...state.feed, serverTime: next.serverTime } : next, error: '', updatedAt: Date.now() };
       emit();
     } catch (error) {
       if (currentGeneration !== generation) return;
+      nextAttempt = Date.now() + Math.min(15000, intervalMs * 2 ** Math.min(++failures, 3));
       state = { ...state, error: (error as Error).message || 'לא ניתן לעדכן את היומן.' }; emit();
     } finally { clearTimeout(timeout); if (currentGeneration === generation) running = false; }
   };
@@ -26,7 +29,7 @@ export function createCalendarFeedStore(load = getCalendarFeed, visible = () => 
     refresh: () => refresh(true),
     subscribe(listener: () => void) {
       listeners.add(listener);
-      if (listeners.size === 1) { timer = setInterval(() => void refresh(), intervalMs); void refresh(); }
+      if (listeners.size === 1) { failures = nextAttempt = 0; timer = setInterval(() => void refresh(), intervalMs); void refresh(); }
       return () => {
         listeners.delete(listener);
         if (!listeners.size) { clearInterval(timer); generation++; controller?.abort(); running = false; state = { feed: null, error: '', updatedAt: 0 }; }

@@ -105,7 +105,10 @@ const readBody = request => new Promise((resolve, reject) => {
 });
 
 import {agentDiagnostics} from './agent-diagnostics.js';
+import {startLoadMetrics} from './load-metrics.js';
+const observe = startLoadMetrics(databaseStore);
 const server = createServer(async (incoming, outgoing) => {
+  observe(incoming.url, outgoing);
   const agentTrace=agentDiagnostics(incoming.url,outgoing);
   try {
     if (incoming.url === '/healthz') {

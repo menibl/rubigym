@@ -12,7 +12,8 @@ test('only background refresh is conditional; hydration and save conflict recove
   }
   assert.match(refresh, /latest && !cancelled/);
   assert.match(refresh, /latest.revision > revisionRef.current/);
-  assert.match(refresh, /workspaceView === 'CHAT' \? 4000 : 10000/);
+  assert.match(refresh, /workspaceView === 'CHAT' \? 4000 : activeUser\.role === UserRole\.TRAINEE \? 15000 : 10000/);
+  assert.match(refresh, /if \(!force && Date\.now\(\) < retryAfter\) return/);
   const hydration = app.slice(app.indexOf('const loadAuthenticatedState'), app.indexOf('const flushPendingClubState'));
   assert.match(hydration, /await getClubState\(\)/);
   assert.match(hydration, /initialState \|\| await getClubState\(\)/);

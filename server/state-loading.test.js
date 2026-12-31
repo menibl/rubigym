@@ -45,6 +45,30 @@ function fixture() {
   return { get, store, env, counts, state: () => state, expire: () => { authenticated = false; } };
 }
 
+test('50 concurrent staff readers over 20 rounds skip unchanged snapshots but recheck access', async () => {
+  const f = fixture();
+  const path = '/api/bookings/calendar-view?sinceRevision=7';
+  assert.equal((await f.get(path)).status, 403);
+  f.store.getAccount = async () => ({user_id:'member',role:'COACH'});
+  let snapshots = 0;
+  f.store.getCalendarSnapshot = async () => { snapshots++; return f.state(); };
+  for (let i = 0; i < 20; i++) {
+    await Promise.all(Array.from({length:50}, async () => {
+      const response = await f.get(path);
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).unchanged, true);
+    }));
+  }
+  assert.equal(f.counts.access, 1001);
+  assert.equal(snapshots, 0);
+  f.state().revision++;
+  assert.equal((await f.get(path)).status, 200);
+  assert.equal(snapshots, 1);
+  f.expire();
+  assert.equal((await f.get(path)).status, 401);
+  assert.equal(f.counts.writes, 0);
+});
+
 test('unchanged poll checks fresh authentication/access without loading or writing the club', async () => {
   const f = fixture();
   const response = await f.get('/api/state?sinceRevision=7');
