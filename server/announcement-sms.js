@@ -110,7 +110,8 @@ async function updateDelivery(store, clubId, id, status, onlyPending = false, di
 // A provider acceptance is not proof of delivery to the handset.
 export async function sendAnnouncementSms(store, env, sendSms = sendPulseemSms, logger = console) {
   if (!store || !env.PULSEEM_API_KEY || !env.PULSEEM_FROM_NUMBER) return;
-  for (const club of await store.getAllClubStates()) {
+  for (const club of await (store.pendingSmsClubs?.() ?? store.getAllClubStates())) {
+    if (club.ids?.length === 0) continue;
     const state = await store.getClubState(club.club_id);
     const jobs = (state?.payload?.announcementSmsDeliveries || []).filter(item => item.status === 'PENDING').slice(0, 20);
     const dispatch = async job => {

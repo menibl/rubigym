@@ -1066,8 +1066,9 @@ const persistRecurringMembershipEvent = async (env, order, payment) => {
 // Read-only provider calls; never GetUrl, Charge, Cancel or a second contract.
 export async function inspectRecurringCheckout(env, checkout) {
   const clubId = env.CLUB_ID || 'baly-wellness';
-  let state = await env.STATE_STORE.getClubState(clubId);
-  const current = state?.payload?.recurringCheckouts?.find(item => item.orderId === checkout.orderId);
+  const current = env.STATE_STORE.currentCheckout
+    ? await env.STATE_STORE.currentCheckout(clubId, checkout.orderId)
+    : (await env.STATE_STORE.getClubState(clubId))?.payload?.recurringCheckouts?.find(item => item.orderId === checkout.orderId);
   if (!current || current.cancelledAt) throw new Error('CHECKOUT_UNAVAILABLE');
   let seriesId = current.recurringSaleId;
   // A verified series has its own authoritative history. An expired original
@@ -1095,7 +1096,7 @@ export async function inspectRecurringCheckout(env, checkout) {
   let history;
   try { history = await rivhitPost('/RecurringSaleHistory', { RecurringSaleId: seriesId }, env); }
   catch { history = null; }
-  state = await env.STATE_STORE.getClubState(clubId);
+  let state = await env.STATE_STORE.getClubState(clubId);
   if(await recordRecurringHistoryIssue(env.STATE_STORE,clubId,{payload:state.payload,userId:current.userId,seriesId,details,history,appUrl:env.PUBLIC_APP_URL}))state = await env.STATE_STORE.getClubState(clubId);
   const prepared = prepareRecurringIdSync({ payload: state.payload, userId: current.userId, seriesId, details, history, appUrl: env.PUBLIC_APP_URL });
   if (prepared.payments.length) {

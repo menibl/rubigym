@@ -3,6 +3,39 @@ import assert from 'node:assert/strict';
 import { reconcileRecurringDaily } from './recurring-reconciliation.js';
 
 const env = { PAYMENT_SIGNING_SECRET: 'fixture-only', PUBLIC_APP_URL: 'https://club.test' };
+
+test('spread 65 verified orders across each quarter; concurrent claims and missed ticks catch up', async () => {
+  for (const missed of [false,true]) {
+    const {store,club,checkout} = fixture();
+    const claims = new Set();
+    store.recurringClubs = async id => { assert.equal(id,club.club_id); return [club]; };
+    store.getAllClubStates = async () => assert.fail('unexpected full scan');
+    store.claimedDeliveries = async (_, keys) => new Set(keys.filter(k => claims.has(k)));
+    store.claimPushDelivery = async (_,k) => {
+      if (claims.has(k)) return false;
+      claims.add(k); return true;
+    };
+    club.payload.recurringCheckouts = Array.from({length:65}, (_,i) => ({...checkout, orderId:String(i)}));
+    club.payload.recurringCheckouts.push({...checkout,orderId:'new',dispatchedAt:'2026-11-01T10:00:00Z'});
+    for (let quarter=0; quarter<2; quarter++) {
+      const seen = [], loads = [];
+      for(let m=0;m<15;m++) {
+        if (missed && m===7) continue;
+        const now = new Date(Date.UTC(2026,10,1,10,15*quarter+m));
+        const calls = [];
+        const run = () => reconcileRecurringDaily(store,env,async (_,item) => calls.push(item.orderId),now);
+        await Promise.all([run(),run()]);
+        if (!quarter && m<10) assert.equal(calls.filter(id=>id==='new').length,1);
+        const regular = calls.filter(id=>id!=='new');
+        loads.push(regular.length);
+        seen.push(...regular);
+      }
+      assert.equal(seen.length,65);
+      assert.equal(new Set(seen).size,65);
+      assert.ok(Math.max(...loads)<= (missed ? 6 : 5));
+    }
+  }
+});
 test('existing instructions are checked again after a 15-minute slot, not only on the next day',async()=>{
   const {store}=fixture();let calls=0;
   const inspect=async()=>{calls++;};

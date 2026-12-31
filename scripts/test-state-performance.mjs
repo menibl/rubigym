@@ -25,6 +25,26 @@ try{
   const initial={users,settings:{},sessions:[],openGymSessions:[{id:'fixture-slot',date:'2098-01-01',timeSlot:'07:00-08:00',registeredUsers:[],waitlistUsers:[],maxParticipants:10}],messages:[],payments:[],workoutPlans:[],groupWorkoutPrograms:[],
     coachPdfDocuments:[{id:'large-fixture',text:'x'.repeat(2*1024*1024)}]};
   await store.putClubState(club,initial,0);
+  assert.ok((await store.listClubIds()).some(row=>row.club_id===club));
+  assert.deepEqual((await store.pendingSmsClubs()).find(row=>row.club_id===club).ids,[]);
+  const reminders=(await store.workoutReminderClubs()).find(row=>row.club_id===club).payload;
+  assert.equal(reminders.users.length,60);
+  assert.equal(reminders.openGymSessions[0].id,'fixture-slot');
+  assert.ok(!JSON.stringify(reminders).includes('fixtureAttachment'));
+  const scoped='projection-only';
+  await store.putClubState(scoped,{...initial,recurringCheckouts:[{orderId:'x',userId:'fixture-1'}],
+    announcementSmsDeliveries:[{id:'sent',status:'SENT'},{id:'next',status:'PENDING'}]},0);
+  assert.deepEqual((await store.pendingSmsClubs()).find(row=>row.club_id===scoped).ids,['next']);
+  assert.equal((await store.currentCheckout(scoped,'x')).userId,'fixture-1');
+  assert.equal(await store.currentCheckout(club,'x'),undefined);
+  const rows=await store.recurringClubs(scoped);
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].payload.users[0].name,undefined);
+  assert.equal(rows[0].payload.recurringCheckouts[0].orderId,'x');
+  assert.equal((await store.recurringClubs(scoped,true))[0].payload.users[0].name,users[0].name);
+  await store.claimPushDelivery(scoped,'job');
+  assert.deepEqual(await store.claimedDeliveries(scoped,['job','other']),new Set(['job']));
+  assert.equal((await store.claimedDeliveries(club,['job'])).size,0);
   for(const user of users)await store.upsertAccount({clubId:club,userId:user.id,username:user.username,role:user.role,passwordHash:'fixture-disabled',profile:user});
   await sql.query(`CREATE TABLE identity_update_probe(user_id text);
     CREATE FUNCTION log_fixture_identity() RETURNS trigger LANGUAGE plpgsql AS $$
