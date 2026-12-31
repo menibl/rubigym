@@ -439,6 +439,23 @@ export const createDatabaseStore = async (databaseUrl, databaseSsl) => {
     async deleteLandingMedia(clubId, slot) {
       await pool.query('DELETE FROM landing_media WHERE club_id=$1 AND slot=$2', [clubId, slot]);
     },
+    async getDisplaySchedule(clubId, revision) {
+      const {rows:[row]} = await pool.query(`SELECT revision,
+        CASE WHEN revision=$2 THEN NULL ELSE jsonb_build_object(
+          'sessions', payload->'sessions',
+          'groupWorkoutPrograms', (SELECT jsonb_agg(g) FROM jsonb_array_elements(NULLIF(payload->'groupWorkoutPrograms','null')) g WHERE g->>'status'='PUBLISHED'),
+          'workoutPlans', (SELECT jsonb_agg(p) FROM jsonb_array_elements(NULLIF(payload->'workoutPlans','null')) p WHERE p->>'sessionId' IS NOT NULL)
+        ) END AS schedule,
+        CASE WHEN revision=$2 THEN NULL ELSE (SELECT jsonb_agg(jsonb_build_object('kind',kind,'snapshot',snapshot))
+          FROM calendar_booking_occurrences WHERE club_id=$1 AND kind='SESSION') END AS ledger
+        FROM club_state WHERE club_id=$1`, [clubId, revision ?? null]);
+      if (!row) return {payload:{}};
+      if (!row.schedule) return {revision:row.revision, unchanged:true};
+      const {sessions,groupWorkoutPrograms,workoutPlans} = hydrateBookingLedger(row.schedule,row.ledger || []);
+      return {revision:row.revision,payload:{groupWorkoutPrograms,workoutPlans,
+        sessions:sessions.map(({id,date,time,durationMinutes,isPersonalTraining,demoTraineeName,title,coachId,coachName}) =>
+          ({id,date,time,durationMinutes,isPersonalTraining,demoTraineeName,title,coachId,coachName}))}};
+    },
     async getActiveProgram(clubId) {
       const result = await pool.query('SELECT program FROM live_display WHERE club_id=$1', [clubId]);
       return result.rows[0]?.program || null;

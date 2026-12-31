@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { MonitorPlay } from 'lucide-react';
 import { GroupWorkoutProgram } from '../types';
 import { getActiveClubDisplay } from '../data/clubDisplayRemote';
+import { displayPoll } from '../data/displayPoll';
 import { GroupWorkoutDisplay } from './GroupWorkoutDisplay';
 import { RubisLogo } from './RubisLogo';
 
@@ -11,22 +12,24 @@ export const ClubWorkoutDisplay: React.FC = () => {
 
   useEffect(() => {
     let disposed = false;
-    const refresh = async () => {
+    let previous:GroupWorkoutProgram|undefined;
+    const refresh = async (signal:AbortSignal) => {
       try {
-        const active = await getActiveClubDisplay();
+        const active = await getActiveClubDisplay(previous,signal);
+        previous = active;
         if (!disposed) {
           setProgram(current => active?.id === current?.id
             && active?.updatedAt === current?.updatedAt
             && active?.displayRevision === current?.displayRevision ? current : active);
           setOffline(false);
         }
-      } catch {
+      } catch (error) {
         if (!disposed) setOffline(true);
+        throw error;
       }
     };
-    void refresh();
-    const timer = window.setInterval(refresh, 1000);
-    return () => { disposed = true; window.clearInterval(timer); };
+    const stop = displayPoll(refresh,1000,true);
+    return () => { disposed = true; stop(); };
   }, []);
 
   if (program) return <GroupWorkoutDisplay program={program} />;

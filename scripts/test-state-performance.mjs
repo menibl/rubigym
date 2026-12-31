@@ -25,6 +25,9 @@ try{
   const initial={users,settings:{},sessions:[],openGymSessions:[{id:'fixture-slot',date:'2098-01-01',timeSlot:'07:00-08:00',registeredUsers:[],waitlistUsers:[],maxParticipants:10}],messages:[],payments:[],workoutPlans:[],groupWorkoutPrograms:[],
     coachPdfDocuments:[{id:'large-fixture',text:'x'.repeat(2*1024*1024)}]};
   await store.putClubState(club,initial,0);
+  const tv=await store.getDisplaySchedule(club);
+  assert.ok(!('users' in tv.payload) && !('payments' in tv.payload));
+  assert.equal((await store.getDisplaySchedule(club,tv.revision)).unchanged,true);
   assert.ok((await store.listClubIds()).some(row=>row.club_id===club));
   assert.deepEqual((await store.pendingSmsClubs()).find(row=>row.club_id===club).ids,[]);
   const reminders=(await store.workoutReminderClubs()).find(row=>row.club_id===club).payload;
@@ -33,8 +36,13 @@ try{
   assert.ok(!JSON.stringify(reminders).includes('fixtureAttachment'));
   const scoped='projection-only';
   await store.putClubState(scoped,{...initial,recurringCheckouts:[{orderId:'x',userId:'fixture-1'}],
+    groupWorkoutPrograms:[{id:'published',status:'PUBLISHED'},{id:'hidden',status:'DRAFT'}],
+    workoutPlans:[{id:'private'},{id:'scheduled',sessionId:'s'}],
     announcementSmsDeliveries:[{id:'sent',status:'SENT'},{id:'next',status:'PENDING'}]},0);
   assert.deepEqual((await store.pendingSmsClubs()).find(row=>row.club_id===scoped).ids,['next']);
+  const schedule=await store.getDisplaySchedule(scoped);
+  assert.deepEqual(schedule.payload.groupWorkoutPrograms.map(p=>p.id),['published']);
+  assert.deepEqual(schedule.payload.workoutPlans.map(p=>p.id),['scheduled']);
   assert.equal((await store.currentCheckout(scoped,'x')).userId,'fixture-1');
   assert.equal(await store.currentCheckout(club,'x'),undefined);
   const rows=await store.recurringClubs(scoped);
