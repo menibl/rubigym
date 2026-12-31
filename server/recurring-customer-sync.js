@@ -1,3 +1,4 @@
+import { scheduleJob } from './background-jobs.js';
 import { invoiceCustomerName } from '../shared/person-name.js';
 import { recurringId } from './recurring-id-sync.js';
 import { recurringBillingProof, authorizedCardProof } from './recurring-card-proof.js';
@@ -71,18 +72,7 @@ async function recordResult(store, clubId, seriesId, result, now, expectedName) 
 }
 
 export function startRecurringCustomerNameSync(store, env, post) {
-  let running = false;
-  const run = async () => {
-    if (running) return;
-    running = true;
-    try { await reconcileRecurringCustomerNames(store, env, post); }
-    catch { console.warn('RIVHIT recurring customer name sync deferred'); }
-    finally { running = false; }
-  };
-  void run();
-  const timer = setInterval(run, 60_000);
-  timer.unref?.();
-  return timer;
+  return scheduleJob('customer-sync', 30000, () => reconcileRecurringCustomerNames(store, env, post));
 }
 
 // This worker can ONLY read an existing series and update its two name fields.
@@ -130,7 +120,7 @@ export async function syncRecurringCustomerName(store, clubId, seriesId, post, n
 export async function reconcileRecurringCustomerNames(store, env, post, now = new Date()) {
   if (!store?.withRecurringSeriesLock || !store.getAllClubStates || !env.RIVHIT_RECURRING_GROUP_PRIVATE_TOKEN) return;
   const started = Date.now(); let checked = 0;
-  for (const club of await store.getAllClubStates()) {
+  for (const club of await (store.recurringClubs?.(env.CLUB_ID || 'baly-wellness', true) ?? store.getAllClubStates())) {
     if (club.club_id !== (env.CLUB_ID || 'baly-wellness')) continue;
     const ids = [...new Set([
       ...(club.payload.recurringCheckouts || []).filter(item => !item.cancelledAt).map(item => recurringId(item.recurringSaleId)),

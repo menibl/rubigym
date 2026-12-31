@@ -48,7 +48,7 @@ export function weeklyMessages(payload, now) {
 
 export async function sendWeeklyReminders(store, env, dispatch, now = Date.now()) {
   if (!store || !weeklyReminderSlot(now)) return;
-  for (const club of await store.getAllClubStates()) {
+  for (const club of await (store.listClubIds?.() ?? store.getAllClubStates())) {
     for (let attempt = 0; attempt < 3; attempt++) {
       const state = await store.getClubState(club.club_id);
       if (!state) break;
