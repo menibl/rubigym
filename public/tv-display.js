@@ -33,7 +33,26 @@
   function nowTime() { var date = new Date(); return pad(date.getHours()) + ':' + pad(date.getMinutes()); }
   function isRepetitionBased() { return program && program.effortMetric === 'REPS'; }
 
+  var channels = {};
   function request(method, path, body, callback) {
+    var key = path.split('?')[0].split('/').pop();
+    var channel = channels[key] || (channels[key] = { failures: 0, retryAt: 0 });
+    if (channel.busy || Date.now() < channel.retryAt) {
+      if (key === 'status') channel.dirty = true;
+      return;
+    }
+    channel.dirty = false;
+    channel.busy = true;
+    var finished = false;
+    function finish(error, result, status) {
+      if (finished) return;
+      finished = true;
+      channel.busy = false;
+      channel.failures = error ? Math.min(channel.failures + 1, 4) : 0;
+      channel.retryAt = error ? Date.now() + Math.pow(2, channel.failures) * 1000 : 0;
+      callback(error, result, status);
+      if (key === 'status' && channel.dirty && !error) publishStatus();
+    }
     var xhr = new XMLHttpRequest();
     var target = apiBase + path;
     if (method === 'GET') {
@@ -47,14 +66,14 @@
       if (xhr.status >= 200 && xhr.status < 300) {
         var result = null;
         if (xhr.responseText) {
-          try { result = JSON.parse(xhr.responseText); } catch (ignore) { result = null; }
+          try { result = JSON.parse(xhr.responseText); } catch (ignore) { finish(new Error('JSON')); return; }
         }
-        callback(null, result, xhr.status);
-      } else callback(new Error('HTTP ' + xhr.status), null, xhr.status);
+        finish(null, result, xhr.status);
+      } else finish(new Error('HTTP ' + xhr.status), null, xhr.status);
     };
-    xhr.onerror = function () { callback(new Error('NETWORK'), null, 0); };
-    xhr.ontimeout = function () { callback(new Error('TIMEOUT'), null, 0); };
-    xhr.send(body == null ? null : JSON.stringify(body));
+    xhr.onerror = xhr.onabort = function () { finish(new Error('NETWORK')); };
+    xhr.ontimeout = function () { finish(new Error('TIMEOUT')); };
+    try { xhr.send(body == null ? null : JSON.stringify(body)); } catch (error) { finish(error); }
   }
 
   function beep(frequency, duration) {
@@ -424,9 +443,13 @@
   }
 
   function pollProgram() {
-    request('GET', apiPath + '/active', null, function (error, result, status) {
+    var known = program && program.displayRevision ? '?known=' + encodeURIComponent(program.displayRevision) : '';
+    request('GET', apiPath + '/active' + known, null, function (error, result, status) {
       if (error && status !== 204) { offline = true; render(); return; }
+      var recovered = offline;
       offline = false;
+      if (channels.status && channels.status.dirty && !channels.status.busy && result && result.unchanged) publishStatus();
+      if (result && result.unchanged) { if (recovered) render(); return; }
       var next = result && result.program ? result.program : null;
       var nextVersion = next ? String(next.id) + ':' + String(next.updatedAt || '') + ':' + String(next.displayRevision || '') : '';
       if (nextVersion !== programVersion) { program = next; programVersion = nextVersion; lastCommandId = ''; resetWorkout(); }
@@ -436,8 +459,9 @@
 
   function pollCommand() {
     if (!program) return;
+    var version = programVersion;
     request('GET', apiPath + '/' + encodeURIComponent(program.id) + '/commands', null, function (error, command) {
-      if (!error) applyCommand(command);
+      if (!error && version === programVersion) applyCommand(command);
     });
   }
 
